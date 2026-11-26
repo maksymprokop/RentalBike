@@ -41,6 +41,7 @@ namespace RentalBikes
                         ShowIssues(ids, modelCodes, clients, issuedAt,
                             hours, tariffs, deposits, returned,
                             count);
+                        ShowSummary(modelCodes, hours, tariffs, count);
                         Pause();
                         break;
                     case "2":
@@ -129,7 +130,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає дійсне число в межах і повторює запит, доки не отримає прийнятне
+        // Питає дійсне число в межах [min; max] і повторює запит, доки не отримає прийнятне
         static double ReadDouble(string prompt, double min, double max)
         {
             while (true)
@@ -155,7 +156,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає рядок довжиною від minLength до maxLength символів 
+        // Питає рядок довжиною від minLength до maxLength символів
         static string ReadText(string prompt, int minLength, int maxLength)
         {
             while (true)
@@ -254,7 +255,7 @@ namespace RentalBikes
             Console.WriteLine($"Додано запис №{ids[count - 1]}.");
         }
 
-        // Виводить усі записи таблицею з вирівняними стовпцями
+        // Виводить усі записи таблицею з вирівняними стовпцями; нічого не питає
         static void ShowIssues(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int count)
@@ -277,7 +278,7 @@ namespace RentalBikes
             Console.WriteLine($"\nЗаписів: {count}.");
         }
 
-        // Заповнює сховище шістьма готовими записами без запитів
+        // Заповнює сховище шістьма готовими записами без запитів; зупиняється, якщо місця немає
         static void FillTestData(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             ref int count, ref int nextId)
@@ -322,6 +323,58 @@ namespace RentalBikes
             }
 
             Console.WriteLine($"Додано тестових записів: {added}.");
+        }
+
+        // Повертає вартість прокату: кількість годин, помножена на тариф
+        static double CalculateCost(double hours, double tariff)
+        {
+            return hours * tariff;
+        }
+
+        // Повертає загальний виторг: суму вартості всіх видач
+        static double CalculateRevenue(int[] hours, double[] tariffs, int count)
+        {
+            double total = 0; // накопичувач оголошено до циклу
+
+            for (int i = 0; i < count; i++)
+            {
+                total += CalculateCost(hours[i], tariffs[i]);
+            }
+
+            return total;
+        }
+
+        // Повертає, скільки разів брали модель із кодом modelCode
+        static int CountByModel(int[] modelCodes, int count, int modelCode)
+        {
+            int result = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (modelCodes[i] == modelCode)
+                {
+                    result++;
+                }
+            }
+
+            return result;
+        }
+
+        // Виводить підсумок під таблицею: виторг і кількість видач кожної моделі
+        static void ShowSummary(int[] modelCodes, int[] hours, double[] tariffs, int count)
+        {
+            if (count == 0)
+            {
+                return; // порожнє сховище вже пояснив метод виведення таблиці
+            }
+
+            Console.WriteLine($"Загальний виторг: {CalculateRevenue(hours, tariffs, count):F2} грн.");
+            Console.WriteLine("Скільки разів брали кожну модель:");
+
+            for (int code = 1; code <= ModelCount; code++)
+            {
+                Console.WriteLine($"  модель {code}: {CountByModel(modelCodes, count, code)}");
+            }
         }
     }
 }
