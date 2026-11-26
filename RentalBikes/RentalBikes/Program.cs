@@ -38,7 +38,9 @@ namespace RentalBikes
                 switch (choice)
                 {
                     case "1":
-                        ShowNotReady();
+                        ShowIssues(ids, modelCodes, clients, issuedAt,
+                            hours, tariffs, deposits, returned,
+                            count);
                         Pause();
                         break;
                     case "2":
@@ -52,7 +54,9 @@ namespace RentalBikes
                         Pause();
                         break;
                     case "10":
-                        ShowNotReady();
+                        FillTestData(ids, modelCodes, clients, issuedAt,
+                            hours, tariffs, deposits, returned,
+                            ref count, ref nextId);
                         Pause();
                         break;
                     case "0": running = false; break;
@@ -151,7 +155,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає рядок довжиною від minLength до maxLength символів
+        // Питає рядок довжиною від minLength до maxLength символів 
         static string ReadText(string prompt, int minLength, int maxLength)
         {
             while (true)
@@ -216,8 +220,7 @@ namespace RentalBikes
                 }
             }
         }
-
-        // Додає запис: спершу збирає всі поля в локальні змінні й лише потім пише в масиви.
+        
         static void AddIssue(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             ref int count, ref int nextId)
@@ -249,6 +252,76 @@ namespace RentalBikes
             nextId++;
 
             Console.WriteLine($"Додано запис №{ids[count - 1]}.");
+        }
+
+        // Виводить усі записи таблицею з вирівняними стовпцями
+        static void ShowIssues(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            Console.WriteLine($"{"№",4}  {"Клієнт",-20}{"Модель",7}  {"Видано",-17}{"Годин",6}{"Тариф",9}{"Застава",9}{"Повернено",11}");
+            
+            for (int i = 0; i < count; i++)
+            {
+                string stamp = issuedAt[i].ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
+                string mark = returned[i] ? "так" : "ні";
+                Console.WriteLine($"{ids[i],4}  {clients[i],-20}{modelCodes[i],7}  {stamp,-17}{hours[i],6}{tariffs[i],9:F2}{deposits[i],9:F2}{mark,11}");
+            }
+
+            Console.WriteLine($"\nЗаписів: {count}.");
+        }
+
+        // Заповнює сховище шістьма готовими записами без запитів
+        static void FillTestData(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            ref int count, ref int nextId)
+        {
+            string[] testClients = { "Коваленко Олена", "Шевченко Андрій", "Бондаренко Ірина", "Мельник Дмитро", "Ткачук Марія", "Петренко Сергій" };
+            int[] testModels = { 1, 2, 1, 4, 3, 2 };
+            DateTime[] testDates =
+            {
+                new DateTime(2026, 11, 2, 10, 30, 0),
+                new DateTime(2026, 11, 5, 9, 0, 0),
+                new DateTime(2026, 11, 9, 15, 15, 0),
+                new DateTime(2026, 11, 12, 12, 0, 0),
+                new DateTime(2026, 11, 16, 17, 45, 0),
+                new DateTime(2026, 11, 20, 11, 20, 0)
+            };
+            int[] testHours = { 2, 3, 1, 5, 4, 2 };
+            double[] testTariffs = { 30, 45, 30, 90, 60, 45 };
+            double[] testDeposits = { 200, 300, 200, 500, 400, 300 };
+            bool[] testReturned = { true, true, false, true, false, true };
+
+            int added = 0;
+            for (int i = 0; i < testClients.Length; i++)
+            {
+                if (count == Capacity)
+                {
+                    Console.WriteLine("Сховище заповнене, решту записів не додано.");
+                    break;
+                }
+
+                ids[count] = nextId;
+                modelCodes[count] = testModels[i];
+                clients[count] = testClients[i];
+                issuedAt[count] = testDates[i];
+                hours[count] = testHours[i];
+                tariffs[count] = testTariffs[i];
+                deposits[count] = testDeposits[i];
+                returned[count] = testReturned[i];
+
+                count++;
+                nextId++;
+                added++;
+            }
+
+            Console.WriteLine($"Додано тестових записів: {added}.");
         }
     }
 }
