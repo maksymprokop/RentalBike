@@ -6,16 +6,17 @@ namespace RentalBikes
 {
     internal class Program
     {
-        // Місткість сховища
+        // Місткість сховища: стільки записів можна зберегти, це число не змінюється
         const int Capacity = 100;
 
-        // Кількість моделей велосипедів
+        // Кількість моделей велосипедів: поки довідника немає, код моделі вводиться числом від 1 до цього значення
         const int ModelCount = 5;
 
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
-            
+
+            // Масиви сутності «Видача»: по одному на кожне поле, довжина однакова
             int[] ids = new int[Capacity];
             int[] modelCodes = new int[Capacity];
             string[] clients = new string[Capacity];
@@ -50,7 +51,13 @@ namespace RentalBikes
                             ref count, ref nextId);
                         Pause();
                         break;
-                    case "3": case "4": case "5": case "6": case "7": case "8": case "9":
+                    case "3":
+                        SearchIssues(ids, modelCodes, clients, issuedAt,
+                            hours, tariffs, deposits, returned,
+                            count);
+                        Pause();
+                        break;
+                    case "4": case "5": case "6": case "7": case "8": case "9":
                         ShowNotReady();
                         Pause();
                         break;
@@ -58,6 +65,10 @@ namespace RentalBikes
                         FillTestData(ids, modelCodes, clients, issuedAt,
                             hours, tariffs, deposits, returned,
                             ref count, ref nextId);
+                        Pause();
+                        break;
+                    case "11":
+                        ShowNotReady();
                         Pause();
                         break;
                     case "0": running = false; break;
@@ -82,6 +93,7 @@ namespace RentalBikes
             Console.WriteLine("8 — завантажити з файлу");
             Console.WriteLine("9 — експорт у CSV");
             Console.WriteLine("10 — заповнити тестовими записами");
+            Console.WriteLine("11 — підсумки");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -173,7 +185,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає «так» або «ні» й повертає true для «так»
+        // Питає «так» або «ні»
         static bool ReadBool(string prompt)
         {
             while (true)
@@ -255,7 +267,7 @@ namespace RentalBikes
             Console.WriteLine($"Додано запис №{ids[count - 1]}.");
         }
 
-        // Виводить усі записи таблицею з вирівняними стовпцями; нічого не питає
+        // Виводить усі записи таблицею з вирівняними стовпцями
         static void ShowIssues(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int count)
@@ -266,13 +278,11 @@ namespace RentalBikes
                 return;
             }
 
-            Console.WriteLine($"{"№",4}  {"Клієнт",-20}{"Модель",7}  {"Видано",-17}{"Годин",6}{"Тариф",9}{"Застава",9}{"Повернено",11}");
+            PrintIssueHeader();
             
             for (int i = 0; i < count; i++)
             {
-                string stamp = issuedAt[i].ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
-                string mark = returned[i] ? "так" : "ні";
-                Console.WriteLine($"{ids[i],4}  {clients[i],-20}{modelCodes[i],7}  {stamp,-17}{hours[i],6}{tariffs[i],9:F2}{deposits[i],9:F2}{mark,11}");
+                PrintIssueRow(i, ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned);
             }
 
             Console.WriteLine($"\nЗаписів: {count}.");
@@ -374,6 +384,112 @@ namespace RentalBikes
             for (int code = 1; code <= ModelCount; code++)
             {
                 Console.WriteLine($"  модель {code}: {CountByModel(modelCodes, count, code)}");
+            }
+        }
+
+        // Виводить шапку таблиці записів
+        static void PrintIssueHeader()
+        {
+            Console.WriteLine($"{"№",4}  {"Клієнт",-20}{"Модель",7}  {"Видано",-17}{"Годин",6}{"Тариф",9}{"Застава",9}{"Повернено",11}");
+        }
+
+        // Виводить один рядок таблиці: запис із індексом
+        static void PrintIssueRow(int index, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned)
+        {
+            string stamp = issuedAt[index].ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
+            string mark = returned[index] ? "так" : "ні";
+            Console.WriteLine($"{ids[index],4}  {clients[index],-20}{modelCodes[index],7}  {stamp,-17}{hours[index],6}{tariffs[index],9:F2}{deposits[index],9:F2}{mark,11}");
+        }
+
+        // Пошук: питає вид пошуку й викликає відповідний метод
+        static void SearchIssues(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            Console.WriteLine("1 — за частиною імені клієнта");
+            Console.WriteLine("2 — за діапазоном застави");
+            int kind = ReadInt("Вид пошуку (1–2): ", 1, 2);
+            Console.WriteLine();
+
+            if (kind == 1)
+            {
+                SearchByClient(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned, count);
+            }
+            else
+            {
+                SearchByDeposit(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned, count);
+            }
+        }
+
+        // Показує всі записи, де ім'я клієнта містить введений фрагмент
+        static void SearchByClient(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int count)
+        {
+            string query = ReadText("Частина імені клієнта: ", 1, 20);
+            int found = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (clients[i].Contains(query))
+                {
+                    if (found == 0)
+                    {
+                        PrintIssueHeader();
+                    }
+
+                    PrintIssueRow(i, ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned);
+                    found++;
+                }
+            }
+
+            if (found == 0)
+            {
+                Console.WriteLine("Нічого не знайдено.");
+            }
+            else
+            {
+                Console.WriteLine($"\nЗнайдено записів: {found}.");
+            }
+        }
+
+        // Показує всі записи із заставою від lower до upper; верхня межа не може бути меншою за нижню
+        static void SearchByDeposit(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int count)
+        {
+            double lower = ReadDouble("Застава від, грн (0–10000): ", 0, 10000);
+            double upper = ReadDouble($"Застава до, грн ({lower}–10000): ", lower, 10000);
+            int found = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (deposits[i] >= lower && deposits[i] <= upper)
+                {
+                    if (found == 0)
+                    {
+                        PrintIssueHeader();
+                    }
+
+                    PrintIssueRow(i, ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned);
+                    found++;
+                }
+            }
+
+            if (found == 0)
+            {
+                Console.WriteLine("Нічого не знайдено.");
+            }
+            else
+            {
+                Console.WriteLine($"\nЗнайдено записів: {found}.");
             }
         }
     }
