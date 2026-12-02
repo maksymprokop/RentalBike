@@ -15,8 +15,7 @@ namespace RentalBikes
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
-
-            // Масиви сутності «Видача»: по одному на кожне поле, довжина однакова
+            
             int[] ids = new int[Capacity];
             int[] modelCodes = new int[Capacity];
             string[] clients = new string[Capacity];
@@ -25,7 +24,7 @@ namespace RentalBikes
             double[] tariffs = new double[Capacity];
             double[] deposits = new double[Capacity];
             bool[] returned = new bool[Capacity];
-            
+
             int count = 0;
             int nextId = 1;
             bool running = true;
@@ -80,7 +79,7 @@ namespace RentalBikes
                         Pause();
                         break;
                     case "11":
-                        ShowNotReady();
+                        ShowTotals(ids, modelCodes, hours, tariffs, count);
                         Pause();
                         break;
                     case "0": running = false; break;
@@ -279,7 +278,7 @@ namespace RentalBikes
             Console.WriteLine($"Додано запис №{ids[count - 1]}.");
         }
 
-        // Виводить усі записи таблицею з вирівняними стовпцями
+        // Виводить усі записи таблицею з вирівняними стовпцями; нічого не питає
         static void ShowIssues(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int count)
@@ -353,7 +352,7 @@ namespace RentalBikes
             return hours * tariff;
         }
 
-        // Повертає загальний виторг: суму вартості всіх видач. Нічого не виводить
+        // Повертає загальний виторг: суму вартості всіх видач
         static double CalculateRevenue(int[] hours, double[] tariffs, int count)
         {
             double total = 0; // накопичувач оголошено до циклу
@@ -519,7 +518,7 @@ namespace RentalBikes
             return -1; // дійшли до кінця, нічого немає
         }
 
-        // Питає рядок
+        // Питає рядок; порожній Enter лишає поточне значення
         static string ReadTextOrKeep(string prompt, string current, int minLength, int maxLength)
         {
             while (true)
@@ -694,7 +693,8 @@ namespace RentalBikes
 
             Console.WriteLine($"Запис №{id} змінено.");
         }
-        
+
+        // Видаляє запис за номером: перевіряє, питає підтвердження, зсуває всі масиви вліво й зменшує count
         static void DeleteIssue(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             ref int count)
@@ -734,6 +734,75 @@ namespace RentalBikes
 
             count--;
             Console.WriteLine($"Запис №{id} видалено. Залишилося записів: {count}.");
+        }
+
+        
+        static void CalculateTotals(int[] modelCodes, int[] hours, double[] tariffs, int count,
+            out double revenue, out int[] modelCounts, out int maxIndex, out int minIndex, out double averageHours)
+        {
+            revenue = 0;
+            modelCounts = new int[ModelCount + 1]; 
+            maxIndex = -1;
+            minIndex = -1;
+            averageHours = 0;
+
+            if (count == 0)
+            {
+                return; // порожній набір: ні max, ні min, ні середнього немає
+            }
+
+            maxIndex = 0; // максимум і мінімум починаємо з першого елемента, а не з нуля
+            minIndex = 0;
+            int sumHours = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                revenue += CalculateCost(hours[i], tariffs[i]);
+
+                if (modelCodes[i] >= 1 && modelCodes[i] <= ModelCount)
+                {
+                    modelCounts[modelCodes[i]]++;
+                }
+
+                sumHours += hours[i];
+
+                if (hours[i] > hours[maxIndex])
+                {
+                    maxIndex = i;
+                }
+                if (hours[i] < hours[minIndex])
+                {
+                    minIndex = i;
+                }
+            }
+
+            averageHours = (double)sumHours / count; 
+        }
+
+        // Виводить підсумки: викликає CalculateTotals і сам займається виведенням
+        static void ShowTotals(int[] ids, int[] modelCodes, int[] hours, double[] tariffs, int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає, підсумків немає.");
+                return;
+            }
+
+            CalculateTotals(modelCodes, hours, tariffs, count,
+                out double revenue, out int[] modelCounts, out int maxIndex, out int minIndex, out double averageHours);
+
+            Console.WriteLine($"Кількість записів: {count}");
+            Console.WriteLine($"Загальний виторг: {revenue:F2} грн");
+            Console.WriteLine("Скільки разів брали кожну модель:");
+
+            for (int code = 1; code <= ModelCount; code++)
+            {
+                Console.WriteLine($"  модель {code}: {modelCounts[code]}");
+            }
+
+            Console.WriteLine($"Найбільше годин: {hours[maxIndex]} (запис №{ids[maxIndex]})");
+            Console.WriteLine($"Найменше годин: {hours[minIndex]} (запис №{ids[minIndex]})");
+            Console.WriteLine($"Середня кількість годин: {averageHours:F2}");
         }
     }
 }
