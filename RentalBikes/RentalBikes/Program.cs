@@ -57,7 +57,19 @@ namespace RentalBikes
                             count);
                         Pause();
                         break;
-                    case "4": case "5": case "6": case "7": case "8": case "9":
+                    case "4":
+                        ChangeIssue(ids, modelCodes, clients, issuedAt,
+                            hours, tariffs, deposits, returned,
+                            count);
+                        Pause();
+                        break;
+                    case "5":
+                        DeleteIssue(ids, modelCodes, clients, issuedAt,
+                            hours, tariffs, deposits, returned,
+                            ref count);
+                        Pause();
+                        break;
+                    case "6": case "7": case "8": case "9":
                         ShowNotReady();
                         Pause();
                         break;
@@ -185,7 +197,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає «так» або «ні»
+        // Питає «так» або «ні» й повертає true для «так»
         static bool ReadBool(string prompt)
         {
             while (true)
@@ -206,7 +218,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає дату й час у форматі дд.мм.рррр гг:хх; майбутнє й надто давні дати відхиляє
+        // Питає дату й час у форматі дд.мм.рррр гг:хх
         static DateTime ReadDateTime(string prompt)
         {
             while (true)
@@ -288,7 +300,7 @@ namespace RentalBikes
             Console.WriteLine($"\nЗаписів: {count}.");
         }
 
-        // Заповнює сховище шістьма готовими записами без запитів; зупиняється, якщо місця немає
+        // Заповнює сховище шістьма готовими записами без запитів
         static void FillTestData(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             ref int count, ref int nextId)
@@ -341,7 +353,7 @@ namespace RentalBikes
             return hours * tariff;
         }
 
-        // Повертає загальний виторг: суму вартості всіх видач
+        // Повертає загальний виторг: суму вартості всіх видач. Нічого не виводить
         static double CalculateRevenue(int[] hours, double[] tariffs, int count)
         {
             double total = 0; // накопичувач оголошено до циклу
@@ -393,7 +405,7 @@ namespace RentalBikes
             Console.WriteLine($"{"№",4}  {"Клієнт",-20}{"Модель",7}  {"Видано",-17}{"Годин",6}{"Тариф",9}{"Застава",9}{"Повернено",11}");
         }
 
-        // Виводить один рядок таблиці: запис із індексом
+        // Виводить один рядок таблиці: запис із індексом index
         static void PrintIssueRow(int index, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned)
         {
@@ -460,7 +472,7 @@ namespace RentalBikes
             }
         }
 
-        // Показує всі записи із заставою від lower до upper; верхня межа не може бути меншою за нижню
+        // Показує всі записи із заставою від lower до upper
         static void SearchByDeposit(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int count)
@@ -491,6 +503,237 @@ namespace RentalBikes
             {
                 Console.WriteLine($"\nЗнайдено записів: {found}.");
             }
+        }
+
+        // Лінійний пошук: повертає індекс запису з номером id або -1, якщо такого немає
+        static int FindIndexById(int[] ids, int count, int id)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (ids[i] == id)
+                {
+                    return i; // знайшли — виходимо одразу
+                }
+            }
+
+            return -1; // дійшли до кінця, нічого немає
+        }
+
+        // Питає рядок
+        static string ReadTextOrKeep(string prompt, string current, int minLength, int maxLength)
+        {
+            while (true)
+            {
+                Console.Write($"{prompt} [{current}]: ");
+                string text = (Console.ReadLine() ?? "").Trim();
+
+                if (text.Length == 0)
+                {
+                    return current;
+                }
+                if (text.Length >= minLength && text.Length <= maxLength)
+                {
+                    return text;
+                }
+
+                Console.WriteLine($"Помилка: потрібно від {minLength} до {maxLength} символів.");
+            }
+        }
+
+        // Питає ціле число
+        static int ReadIntOrKeep(string prompt, int current, int min, int max)
+        {
+            while (true)
+            {
+                Console.Write($"{prompt} [{current}]: ");
+                string text = (Console.ReadLine() ?? "").Trim();
+                int value;
+
+                if (text.Length == 0)
+                {
+                    return current;
+                }
+                if (!int.TryParse(text, out value))
+                {
+                    Console.WriteLine("Помилка: введіть ціле число.");
+                }
+                else if (value < min || value > max)
+                {
+                    Console.WriteLine($"Помилка: число має бути від {min} до {max}.");
+                }
+                else
+                {
+                    return value;
+                }
+            }
+        }
+
+        // Питає дійсне число
+        static double ReadDoubleOrKeep(string prompt, double current, double min, double max)
+        {
+            while (true)
+            {
+                Console.Write($"{prompt} [{current:F2}]: ");
+                string text = (Console.ReadLine() ?? "").Trim().Replace(',', '.');
+                double value;
+
+                if (text.Length == 0)
+                {
+                    return current;
+                }
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                    || double.IsNaN(value))
+                {
+                    Console.WriteLine("Помилка: введіть число, наприклад 2,5.");
+                }
+                else if (value < min || value > max)
+                {
+                    Console.WriteLine($"Помилка: число має бути від {min} до {max}.");
+                }
+                else
+                {
+                    return value;
+                }
+            }
+        }
+
+        // Питає дату й час
+        static DateTime ReadDateTimeOrKeep(string prompt, DateTime current)
+        {
+            while (true)
+            {
+                string shown = current.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
+                Console.Write($"{prompt} [{shown}]: ");
+                string text = (Console.ReadLine() ?? "").Trim();
+                DateTime value;
+
+                if (text.Length == 0)
+                {
+                    return current;
+                }
+                if (!DateTime.TryParseExact(text, "dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out value))
+                {
+                    Console.WriteLine("Помилка: введіть дату й час у форматі дд.мм.рррр гг:хх, наприклад 15.11.2026 14:30.");
+                }
+                else if (value > DateTime.Now)
+                {
+                    Console.WriteLine("Помилка: дата видачі не може бути в майбутньому.");
+                }
+                else if (value.Year < 2000)
+                {
+                    Console.WriteLine("Помилка: дата надто давня.");
+                }
+                else
+                {
+                    return value;
+                }
+            }
+        }
+
+        // Питає «так» або «ні»
+        static bool ReadBoolOrKeep(string prompt, bool current)
+        {
+            while (true)
+            {
+                Console.Write($"{prompt} [{(current ? "так" : "ні")}]: ");
+                string text = (Console.ReadLine() ?? "").Trim().ToLower();
+
+                if (text.Length == 0)
+                {
+                    return current;
+                }
+                if (text == "так")
+                {
+                    return true;
+                }
+                if (text == "ні")
+                {
+                    return false;
+                }
+
+                Console.WriteLine("Помилка: введіть «так» або «ні».");
+            }
+        }
+        
+        static void ChangeIssue(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Сховище порожнє.");
+                return;
+            }
+
+            int id = ReadInt("Номер запису: ", 1, int.MaxValue);
+            int index = FindIndexById(ids, count, id);
+
+            if (index == -1)
+            {
+                Console.WriteLine($"Запису №{id} немає.");
+                return;
+            }
+
+            Console.WriteLine($"Зміна запису №{id}. Порожній Enter лишає поле без змін.");
+
+            string client = ReadTextOrKeep("Клієнт", clients[index], 2, 20);
+            int modelCode = ReadIntOrKeep("Код моделі", modelCodes[index], 1, ModelCount);
+            DateTime issued = ReadDateTimeOrKeep("Дата й час видачі (дд.мм.рррр гг:хх)", issuedAt[index]);
+            int rentHours = ReadIntOrKeep("Кількість годин", hours[index], 1, 72);
+            double tariff = ReadDoubleOrKeep("Тариф за годину, грн", tariffs[index], 1, 1000);
+            double deposit = ReadDoubleOrKeep("Застава, грн", deposits[index], 0, 10000);
+            bool isReturned = ReadBoolOrKeep("Чи повернено (так/ні)", returned[index]);
+
+            clients[index] = client;
+            modelCodes[index] = modelCode;
+            issuedAt[index] = issued;
+            hours[index] = rentHours;
+            tariffs[index] = tariff;
+            deposits[index] = deposit;
+            returned[index] = isReturned;
+
+            Console.WriteLine($"Запис №{id} змінено.");
+        }
+        
+        static void DeleteIssue(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            ref int count)
+        {
+            if (count == 0)
+            {
+                Console.WriteLine("Сховище порожнє.");
+                return;
+            }
+
+            int id = ReadInt("Номер запису для видалення: ", 1, int.MaxValue);
+            int index = FindIndexById(ids, count, id);
+
+            if (index == -1)
+            {
+                Console.WriteLine($"Запису №{id} немає.");
+                return;
+            }
+
+            if (!ReadBool($"Видалити запис №{id} ({clients[index]})? (так/ні): "))
+            {
+                Console.WriteLine("Скасовано.");
+                return;
+            }
+            
+            for (int i = index; i < count - 1; i++)
+            {
+                ids[i] = ids[i + 1];
+                modelCodes[i] = modelCodes[i + 1];
+                clients[i] = clients[i + 1];
+                issuedAt[i] = issuedAt[i + 1];
+                hours[i] = hours[i + 1];
+                tariffs[i] = tariffs[i + 1];
+                deposits[i] = deposits[i + 1];
+                returned[i] = returned[i + 1];
+            }
+
+            count--;
+            Console.WriteLine($"Запис №{id} видалено. Залишилося записів: {count}.");
         }
     }
 }
