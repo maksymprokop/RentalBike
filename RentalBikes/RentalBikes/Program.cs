@@ -9,13 +9,17 @@ namespace RentalBikes
         // Місткість сховища: стільки записів можна зберегти, це число не змінюється
         const int Capacity = 100;
 
-        // Кількість моделей велосипедів: поки довідника немає, код моделі вводиться числом від 1 до цього значення
+        // Кількість моделей велосипедів: у записі код моделі поки вводиться числом від 1 до цього значення
         const int ModelCount = 5;
+
+        // Місткість довідника моделей велосипедів: двадцяти позицій вистачить із запасом
+        const int CatCapacity = 20;
 
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
-            
+
+            // Масиви сутності «Видача»: по одному на кожне поле, довжина однакова
             int[] ids = new int[Capacity];
             int[] modelCodes = new int[Capacity];
             string[] clients = new string[Capacity];
@@ -25,6 +29,16 @@ namespace RentalBikes
             double[] deposits = new double[Capacity];
             bool[] returned = new bool[Capacity];
 
+            // Масиви довідника «Модель велосипеда»: код, назва, чи активна позиція
+            int[] catIds = new int[CatCapacity];
+            string[] catNames = new string[CatCapacity];
+            bool[] catActive = new bool[CatCapacity];
+
+            // catCount — скільки позицій у довіднику, nextCatId — який код отримає наступна
+            int catCount = 0;
+            int nextCatId = 1;
+
+            // count — скільки комірок зайнято, nextId — який номер отримає наступний запис
             int count = 0;
             int nextId = 1;
             bool running = true;
@@ -73,6 +87,11 @@ namespace RentalBikes
                         Pause();
                         break;
                     case "10":
+                        if (catCount == 0)
+                        {
+                            FillTestCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                        }
+
                         FillTestData(ids, modelCodes, clients, issuedAt,
                             hours, tariffs, deposits, returned,
                             ref count, ref nextId);
@@ -80,6 +99,10 @@ namespace RentalBikes
                         break;
                     case "11":
                         ShowTotals(ids, modelCodes, hours, tariffs, count);
+                        Pause();
+                        break;
+                    case "12":
+                        ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
                         Pause();
                         break;
                     case "0": running = false; break;
@@ -105,6 +128,7 @@ namespace RentalBikes
             Console.WriteLine("9 — експорт у CSV");
             Console.WriteLine("10 — заповнити тестовими записами");
             Console.WriteLine("11 — підсумки");
+            Console.WriteLine("12 — довідник моделей велосипедів");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -179,7 +203,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає рядок довжиною від minLength до maxLength символів
+        // Питає рядок довжиною від minLength до maxLength символів (без пробілів по краях)
         static string ReadText(string prompt, int minLength, int maxLength)
         {
             while (true)
@@ -196,7 +220,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає «так» або «ні» й повертає true для «так»
+        // Питає «так» або «ні» (у будь-якому регістрі) й повертає true для «так»
         static bool ReadBool(string prompt)
         {
             while (true)
@@ -217,7 +241,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає дату й час у форматі дд.мм.рррр гг:хх
+        // Питає дату й час у форматі дд.мм.рррр гг:хх; майбутнє й надто давні дати відхиляє
         static DateTime ReadDateTime(string prompt)
         {
             while (true)
@@ -244,7 +268,9 @@ namespace RentalBikes
                 }
             }
         }
-        
+
+        // Додає запис: спершу збирає всі поля в локальні змінні й лише потім пише в масиви.
+        // Лічильники count і nextId змінюються назовні, тому передаються через ref
         static void AddIssue(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             ref int count, ref int nextId)
@@ -290,7 +316,8 @@ namespace RentalBikes
             }
 
             PrintIssueHeader();
-            
+
+            // Перебираємо до count, а не до ids.Length — інакше в таблиці будуть порожні рядки
             for (int i = 0; i < count; i++)
             {
                 PrintIssueRow(i, ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned);
@@ -299,7 +326,7 @@ namespace RentalBikes
             Console.WriteLine($"\nЗаписів: {count}.");
         }
 
-        // Заповнює сховище шістьма готовими записами без запитів
+        // Заповнює сховище шістьма готовими записами без запитів; зупиняється, якщо місця немає
         static void FillTestData(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             ref int count, ref int nextId)
@@ -352,7 +379,7 @@ namespace RentalBikes
             return hours * tariff;
         }
 
-        // Повертає загальний виторг: суму вартості всіх видач
+        // Повертає загальний виторг: суму вартості всіх видач. Нічого не виводить; для порожнього сховища — 0
         static double CalculateRevenue(int[] hours, double[] tariffs, int count)
         {
             double total = 0; // накопичувач оголошено до циклу
@@ -365,7 +392,7 @@ namespace RentalBikes
             return total;
         }
 
-        // Повертає, скільки разів брали модель із кодом modelCode
+        // Повертає, скільки разів брали модель із кодом modelCode. Нічого не виводить
         static int CountByModel(int[] modelCodes, int count, int modelCode)
         {
             int result = 0;
@@ -439,7 +466,7 @@ namespace RentalBikes
             }
         }
 
-        // Показує всі записи, де ім'я клієнта містить введений фрагмент
+        // Показує всі записи, де ім'я клієнта містить введений фрагмент (регістр враховується)
         static void SearchByClient(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int count)
@@ -471,7 +498,7 @@ namespace RentalBikes
             }
         }
 
-        // Показує всі записи із заставою від lower до upper
+        // Показує всі записи із заставою від lower до upper; верхня межа не може бути меншою за нижню
         static void SearchByDeposit(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int count)
@@ -539,7 +566,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає ціле число
+        // Питає ціле число; порожній Enter лишає поточне значення
         static int ReadIntOrKeep(string prompt, int current, int min, int max)
         {
             while (true)
@@ -567,7 +594,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає дійсне число
+        // Питає дійсне число; порожній Enter лишає поточне значення
         static double ReadDoubleOrKeep(string prompt, double current, double min, double max)
         {
             while (true)
@@ -596,7 +623,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає дату й час
+        // Питає дату й час; порожній Enter лишає поточне значення
         static DateTime ReadDateTimeOrKeep(string prompt, DateTime current)
         {
             while (true)
@@ -629,7 +656,7 @@ namespace RentalBikes
             }
         }
 
-        // Питає «так» або «ні»
+        // Питає «так» або «ні»; порожній Enter лишає поточне значення
         static bool ReadBoolOrKeep(string prompt, bool current)
         {
             while (true)
@@ -719,7 +746,9 @@ namespace RentalBikes
                 Console.WriteLine("Скасовано.");
                 return;
             }
-            
+
+            // Усе, що стоїть після видаленого, зсуваємо на одну позицію вліво — у всіх масивах одразу.
+            // Цикл іде до count - 1, бо на останньому витку береться i + 1
             for (int i = index; i < count - 1; i++)
             {
                 ids[i] = ids[i + 1];
@@ -736,12 +765,13 @@ namespace RentalBikes
             Console.WriteLine($"Запис №{id} видалено. Залишилося записів: {count}.");
         }
 
-        
+        // За один прохід масиву рахує виторг, кількість видач кожної моделі, індекси найбільшої та найменшої
+        // тривалості прокату й середню тривалість. Кожна величина віддається через out; нічого не виводить
         static void CalculateTotals(int[] modelCodes, int[] hours, double[] tariffs, int count,
             out double revenue, out int[] modelCounts, out int maxIndex, out int minIndex, out double averageHours)
         {
             revenue = 0;
-            modelCounts = new int[ModelCount + 1]; 
+            modelCounts = new int[ModelCount + 1]; // індекс = код моделі, комірка 0 не використовується
             maxIndex = -1;
             minIndex = -1;
             averageHours = 0;
@@ -776,7 +806,7 @@ namespace RentalBikes
                 }
             }
 
-            averageHours = (double)sumHours / count; 
+            averageHours = (double)sumHours / count; // count > 0 гарантовано
         }
 
         // Виводить підсумки: викликає CalculateTotals і сам займається виведенням
@@ -803,6 +833,155 @@ namespace RentalBikes
             Console.WriteLine($"Найбільше годин: {hours[maxIndex]} (запис №{ids[maxIndex]})");
             Console.WriteLine($"Найменше годин: {hours[minIndex]} (запис №{ids[minIndex]})");
             Console.WriteLine($"Середня кількість годин: {averageHours:F2}");
+        }
+
+        // Повертає назву моделі за кодом; якщо коду немає у довіднику, повертає "(невідома)", а не падає
+        static string CategoryName(int id, int[] catIds, string[] catNames, int catCount)
+        {
+            for (int i = 0; i < catCount; i++)
+            {
+                if (catIds[i] == id)
+                {
+                    return catNames[i];
+                }
+            }
+
+            return "(невідома)";
+        }
+
+        // Повертає позицію моделі в довіднику за кодом або -1, якщо такого коду немає
+        static int CategoryIndex(int id, int[] catIds, int catCount)
+        {
+            for (int i = 0; i < catCount; i++)
+            {
+                if (catIds[i] == id)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        // Додає модель у довідник: назва має бути унікальною 
+        static void AddCategory(int[] catIds, string[] catNames, bool[] catActive,
+            ref int catCount, ref int nextCatId)
+        {
+            if (catCount == CatCapacity)
+            {
+                Console.WriteLine("Довідник заповнений.");
+                return;
+            }
+
+            string name = ReadText("Назва моделі (2–16 символів): ", 2, 16);
+
+            for (int i = 0; i < catCount; i++)
+            {
+                if (catNames[i].ToLower() == name.ToLower())
+                {
+                    Console.WriteLine("Така модель вже є.");
+                    return;
+                }
+            }
+
+            catIds[catCount] = nextCatId;
+            catNames[catCount] = name;
+            catActive[catCount] = true;
+
+            catCount++;
+            nextCatId++;
+
+            Console.WriteLine($"Додано модель №{catIds[catCount - 1]} «{name}».");
+        }
+
+        // Виводить усю довідникову таблицю разом із позначкою активності; нічого не питає
+        static void ShowCategories(int[] catIds, string[] catNames, bool[] catActive, int catCount)
+        {
+            if (catCount == 0)
+            {
+                Console.WriteLine("Довідник порожній.");
+                return;
+            }
+
+            Console.WriteLine($"{"Код",4}  {"Назва",-18}{"Стан",-10}");
+
+            for (int i = 0; i < catCount; i++)
+            {
+                string state = catActive[i] ? "активна" : "вимкнена";
+                Console.WriteLine($"{catIds[i],4}  {catNames[i],-18}{state,-10}");
+            }
+
+            Console.WriteLine($"\nПозицій: {catCount}.");
+        }
+
+        // Вимикає (active = false) або вмикає (active = true) модель за кодом
+        
+        static void SetCategoryActive(int[] catIds, string[] catNames, bool[] catActive, int catCount, bool active)
+        {
+            if (catCount == 0)
+            {
+                Console.WriteLine("Довідник порожній.");
+                return;
+            }
+
+            int id = ReadInt(active ? "Код моделі для вмикання: " : "Код моделі для вимкнення: ", 1, int.MaxValue);
+            int index = CategoryIndex(id, catIds, catCount);
+
+            if (index == -1)
+            {
+                Console.WriteLine($"Моделі з кодом {id} немає.");
+                return;
+            }
+
+            if (catActive[index] == active)
+            {
+                Console.WriteLine(active ? "Модель уже активна." : "Модель уже вимкнена.");
+                return;
+            }
+
+            catActive[index] = active;
+            Console.WriteLine(active
+                ? $"Модель «{catNames[index]}» увімкнено."
+                : $"Модель «{catNames[index]}» вимкнено: нові видачі її не отримають, старі записи її покажуть.");
+        }
+
+        // Підменю довідника: перегляд, додавання, вимкнення й вмикання моделей
+        static void ManageCategories(int[] catIds, string[] catNames, bool[] catActive,
+            ref int catCount, ref int nextCatId)
+        {
+            Console.WriteLine("1 — показати довідник");
+            Console.WriteLine("2 — додати модель");
+            Console.WriteLine("3 — вимкнути модель");
+            Console.WriteLine("4 — увімкнути модель");
+            int kind = ReadInt("Дія (1–4): ", 1, 4);
+            Console.WriteLine();
+
+            switch (kind)
+            {
+                case 1: ShowCategories(catIds, catNames, catActive, catCount); break;
+                case 2: AddCategory(catIds, catNames, catActive, ref catCount, ref nextCatId); break;
+                case 3: SetCategoryActive(catIds, catNames, catActive, catCount, false); break;
+                default: SetCategoryActive(catIds, catNames, catActive, catCount, true); break;
+            }
+        }
+
+        // Заповнює порожній довідник п'ятьма готовими моделями без запитів
+        static void FillTestCategories(int[] catIds, string[] catNames, bool[] catActive,
+            ref int catCount, ref int nextCatId)
+        {
+            string[] testNames = { "Міський", "Гірський", "Шосейний", "Електровелосипед", "Дитячий" };
+
+            for (int i = 0; i < testNames.Length && catCount < CatCapacity; i++)
+            {
+                catIds[catCount] = nextCatId;
+                catNames[catCount] = testNames[i];
+                catActive[catCount] = true;
+
+                catCount++;
+                nextCatId++;
+            }
+
+            Console.WriteLine($"Довідник моделей заповнено: {catCount} позицій.");
         }
     }
 }
