@@ -83,7 +83,11 @@ namespace RentalBikes
                             ref count);
                         Pause();
                         break;
-                    case "6": case "7": case "8": case "9":
+                    case "6":
+                        ShowPivot(modelCodes, issuedAt, hours, count, catIds, catNames, catCount);
+                        Pause();
+                        break;
+                    case "7": case "8": case "9":
                         ShowNotReady();
                         Pause();
                         break;
@@ -336,13 +340,14 @@ namespace RentalBikes
             Console.WriteLine($"\nЗаписів: {count}.");
         }
 
-        // Заповнює сховище шістьма готовими записами без запитів; зупиняється, якщо місця немає
+        // Заповнює сховище дванадцятьма готовими записами без запитів; зупиняється, якщо місця немає
         static void FillTestData(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             ref int count, ref int nextId)
         {
-            string[] testClients = { "Коваленко Олена", "Шевченко Андрій", "Бондаренко Ірина", "Мельник Дмитро", "Ткачук Марія", "Петренко Сергій" };
-            int[] testModels = { 1, 2, 1, 4, 3, 2 };
+            string[] testClients = { "Коваленко Олена", "Шевченко Андрій", "Бондаренко Ірина", "Мельник Дмитро", "Ткачук Марія", "Петренко Сергій",
+                "Гончар Ігор", "Савченко Оксана", "Лисенко Павло", "Мороз Наталя", "Кравець Юрій", "Олійник Катерина" };
+            int[] testModels = { 1, 2, 1, 4, 3, 2, 5, 3, 1, 2, 4, 1 };
             DateTime[] testDates =
             {
                 new DateTime(2026, 11, 2, 10, 30, 0),
@@ -350,12 +355,18 @@ namespace RentalBikes
                 new DateTime(2026, 11, 9, 15, 15, 0),
                 new DateTime(2026, 11, 12, 12, 0, 0),
                 new DateTime(2026, 11, 16, 17, 45, 0),
-                new DateTime(2026, 11, 20, 11, 20, 0)
+                new DateTime(2026, 11, 20, 11, 20, 0),
+                new DateTime(2026, 6, 14, 11, 0, 0),
+                new DateTime(2026, 7, 3, 16, 30, 0),
+                new DateTime(2026, 8, 21, 10, 10, 0),
+                new DateTime(2026, 9, 12, 13, 40, 0),
+                new DateTime(2026, 10, 5, 9, 30, 0),
+                new DateTime(2026, 10, 27, 18, 0, 0)
             };
-            int[] testHours = { 2, 3, 1, 5, 4, 2 };
-            double[] testTariffs = { 30, 45, 30, 90, 60, 45 };
-            double[] testDeposits = { 200, 300, 200, 500, 400, 300 };
-            bool[] testReturned = { true, true, false, true, false, true };
+            int[] testHours = { 2, 3, 1, 5, 4, 2, 6, 3, 8, 2, 4, 1 };
+            double[] testTariffs = { 30, 45, 30, 90, 60, 45, 25, 60, 30, 45, 90, 30 };
+            double[] testDeposits = { 200, 300, 200, 500, 400, 300, 150, 400, 200, 300, 500, 200 };
+            bool[] testReturned = { true, true, false, true, false, true, true, true, true, true, false, true };
 
             int added = 0;
             for (int i = 0; i < testClients.Length; i++)
@@ -1073,6 +1084,123 @@ namespace RentalBikes
             }
 
             return false;
+        }
+
+        // Рахує зведену сітку: рядки — моделі з довідника, стовпці — місяці видачі (січень = 0).
+        // mode = 1 — у комірці кількість записів, mode = 2 — сума годин прокату. Нічого не виводить
+        static int[,] BuildGrid(int[] modelCodes, DateTime[] issuedAt, int[] hours, int count,
+            int[] catIds, int catCount, int mode)
+        {
+            int[,] grid = new int[catCount, 12]; // новий масив уже заповнений нулями
+
+            for (int k = 0; k < count; k++)
+            {
+                int row = CategoryIndex(modelCodes[k], catIds, catCount); // позиція моделі в довіднику
+                int col = issuedAt[k].Month - 1;                          // місяць 1..12 → індекс 0..11
+
+                if (row >= 0) // запис із кодом неіснуючої моделі в сітку не потрапляє
+                {
+                    if (mode == 1)
+                    {
+                        grid[row, col]++;
+                    }
+                    else
+                    {
+                        grid[row, col] += hours[k];
+                    }
+                }
+            }
+
+            return grid;
+        }
+
+        // Виводить сітку з підсумками: стовпець «Разом» праворуч, рядок «Разом» знизу й загальний підсумок у куті.
+        // Наприкінці порівнює суму підсумків рядків із сумою підсумків стовпців
+        static void PrintGrid(int[,] grid, string[] catNames)
+        {
+            int rows = grid.GetLength(0); // кількість рядків; grid.Length дало б кількість усіх комірок
+            int cols = grid.GetLength(1);
+            string[] months = { "Січ", "Лют", "Бер", "Кві", "Тра", "Чер", "Лип", "Сер", "Вер", "Жов", "Лис", "Гру" };
+
+            Console.Write($"{"Модель",-18}");
+            for (int j = 0; j < cols; j++)
+            {
+                Console.Write($"{months[j],5}");
+            }
+            Console.WriteLine($"{"Разом",8}");
+
+            int[] colTotals = new int[cols]; // накопичувач по стовпцях — зовні циклів
+            int grandTotal = 0;              // сума підсумків рядків
+
+            for (int i = 0; i < rows; i++)
+            {
+                int rowTotal = 0; // оголошено всередині зовнішнього циклу: свій для кожного рядка
+
+                Console.Write($"{catNames[i],-18}");
+                for (int j = 0; j < cols; j++)
+                {
+                    Console.Write($"{grid[i, j],5}");
+                    rowTotal += grid[i, j];
+                    colTotals[j] += grid[i, j];
+                }
+
+                Console.WriteLine($"{rowTotal,8}"); // після внутрішнього циклу, не всередині
+                grandTotal += rowTotal;
+            }
+
+            Console.Write($"{"Разом",-18}");
+            int sumOfColTotals = 0;
+            for (int j = 0; j < cols; j++)
+            {
+                Console.Write($"{colTotals[j],5}");
+                sumOfColTotals += colTotals[j];
+            }
+            Console.WriteLine($"{grandTotal,8}");
+
+            string verdict = grandTotal == sumOfColTotals ? "збігаються" : "НЕ збігаються — помилка в обході";
+            Console.WriteLine($"\nПеревірка: сума підсумків рядків = {grandTotal}, сума підсумків стовпців = {sumOfColTotals} — {verdict}.");
+        }
+
+        // Пункт 6: питає режим і виводить зведену таблицю «модель × місяць видачі» (місяць без урахування року)
+        static void ShowPivot(int[] modelCodes, DateTime[] issuedAt, int[] hours, int count,
+            int[] catIds, string[] catNames, int catCount)
+        {
+            if (catCount == 0)
+            {
+                Console.WriteLine("Довідник моделей порожній, зведену таблицю будувати нема з чого.");
+                return;
+            }
+            if (count == 0)
+            {
+                Console.WriteLine("Записів поки немає.");
+                return;
+            }
+
+            Console.WriteLine("1 — кількість видач");
+            Console.WriteLine("2 — сума годин прокату");
+            int mode = ReadInt("Режим (1–2): ", 1, 2);
+            Console.WriteLine();
+
+            Console.WriteLine(mode == 1
+                ? "Зведена таблиця: кількість видач за моделями й місяцями"
+                : "Зведена таблиця: сума годин прокату за моделями й місяцями");
+
+            int[,] grid = BuildGrid(modelCodes, issuedAt, hours, count, catIds, catCount, mode);
+            PrintGrid(grid, catNames);
+
+            int skipped = 0; // записи, чия модель зникла з довідника, у сітку не потрапили
+            for (int k = 0; k < count; k++)
+            {
+                if (CategoryIndex(modelCodes[k], catIds, catCount) == -1)
+                {
+                    skipped++;
+                }
+            }
+
+            if (skipped > 0)
+            {
+                Console.WriteLine($"Не враховано записів із невідомою моделлю: {skipped}.");
+            }
         }
     }
 }
