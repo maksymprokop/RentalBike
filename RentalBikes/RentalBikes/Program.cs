@@ -208,13 +208,13 @@ namespace RentalBikes
             }
         }
 
-        // Питає рядок довжиною від minLength до maxLength символів (без пробілів по краях)
+        // Питає рядок довжиною від minLength до maxLength символів; введене нормалізується (див. Normalize)
         static string ReadText(string prompt, int minLength, int maxLength)
         {
             while (true)
             {
                 Console.Write(prompt);
-                string text = (Console.ReadLine() ?? "").Trim();
+                string text = Normalize(Console.ReadLine());
 
                 if (text.Length >= minLength && text.Length <= maxLength)
                 {
@@ -222,6 +222,82 @@ namespace RentalBikes
                 }
 
                 Console.WriteLine($"Помилка: потрібно від {minLength} до {maxLength} символів.");
+            }
+        }
+
+        // Приводить введення до ладу: обрізає пробіли по краях і стискає подвійні пробіли всередині.
+        // Рядок у C# незмінний, тому метод повертає НОВИЙ рядок; null (кінець введення) вважаємо порожнім рядком
+        static string Normalize(string input)
+        {
+            if (input == null)
+            {
+                return "";
+            }
+
+            string result = input.Trim().Replace('\t', ' ');
+
+            // Одного Replace мало: «а    б» (4 пробіли) за прохід стає «а  б» (2 пробіли), тому цикл
+            while (result.Contains("  "))
+            {
+                result = result.Replace("  ", " ");
+            }
+
+            return result;
+        }
+
+        // Перевіряє текст за змістом: літери, пробіли, дефіси й апострофи (за потреби ще цифри),
+        // щонайменше дві літери. Службові символи й решта відхиляються
+        static bool LooksLikeName(string value, bool allowDigits)
+        {
+            int letters = 0;
+
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i]; // value[i] — це char, тому порівнюємо з одинарними лапками
+
+                if (char.IsLetter(c))
+                {
+                    letters++;
+                }
+                else if (c == ' ' || c == '-' || c == '\'' || c == '\u2019' || c == '\u02BC')
+                {
+                    // дозволені: пробіл, дефіс, апостроф (прямий і типографські) — «Петренко-Коваль», «Пилип'юк»
+                }
+                else if (allowDigits && char.IsDigit(c))
+                {
+                    // цифри дозволені лише там, де це назва (наприклад, «BMX 20»)
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            return letters >= 2;
+        }
+
+        // Питає прізвище або назву: нормалізує, перевіряє довжину, потім зміст. Повторює запит до успіху
+        static string ReadName(string prompt, int minLength, int maxLength, bool allowDigits)
+        {
+            while (true)
+            {
+                Console.Write(prompt);
+                string value = Normalize(Console.ReadLine());
+
+                if (value.Length < minLength || value.Length > maxLength)
+                {
+                    Console.WriteLine($"Помилка: потрібно від {minLength} до {maxLength} символів.");
+                }
+                else if (!LooksLikeName(value, allowDigits))
+                {
+                    Console.WriteLine(allowDigits
+                        ? "Помилка: допустимі літери, цифри, пробіли, дефіси й апострофи, щонайменше дві літери."
+                        : "Помилка: допустимі лише літери, пробіли, дефіси й апострофи, щонайменше дві літери.");
+                }
+                else
+                {
+                    return value;
+                }
             }
         }
 
@@ -293,7 +369,7 @@ namespace RentalBikes
                 return;
             }
 
-            string client = ReadText("Клієнт (2–20 символів): ", 2, 20);
+            string client = ReadName("Клієнт (2–30 символів): ", 2, 30, false);
             int modelCode = ReadCategoryCode("Номер моделі", catIds, catNames, catActive, catCount, 0);
             DateTime issued = ReadDateTime("Дата й час видачі (дд.мм.рррр гг:хх): ");
             int rentHours = ReadInt("Кількість годин (1–72): ", 1, 72);
@@ -497,7 +573,7 @@ namespace RentalBikes
             int[] catIds, string[] catNames, int catCount,
             int count)
         {
-            string query = ReadText("Частина імені клієнта: ", 1, 20);
+            string query = ReadText("Частина імені клієнта: ", 1, 30);
             int found = 0;
 
             for (int i = 0; i < count; i++)
@@ -574,24 +650,30 @@ namespace RentalBikes
             return -1; // дійшли до кінця, нічого немає
         }
 
-        // Питає рядок; порожній Enter лишає поточне значення
-        static string ReadTextOrKeep(string prompt, string current, int minLength, int maxLength)
+        // Питає прізвище; порожній Enter лишає поточне значення. Введене нормалізується й перевіряється за змістом
+        static string ReadNameOrKeep(string prompt, string current, int minLength, int maxLength)
         {
             while (true)
             {
                 Console.Write($"{prompt} [{current}]: ");
-                string text = (Console.ReadLine() ?? "").Trim();
+                string text = Normalize(Console.ReadLine());
 
                 if (text.Length == 0)
                 {
                     return current;
                 }
-                if (text.Length >= minLength && text.Length <= maxLength)
+                if (text.Length < minLength || text.Length > maxLength)
+                {
+                    Console.WriteLine($"Помилка: потрібно від {minLength} до {maxLength} символів.");
+                }
+                else if (!LooksLikeName(text, false))
+                {
+                    Console.WriteLine("Помилка: допустимі лише літери, пробіли, дефіси й апострофи, щонайменше дві літери.");
+                }
+                else
                 {
                     return text;
                 }
-
-                Console.WriteLine($"Помилка: потрібно від {minLength} до {maxLength} символів.");
             }
         }
 
@@ -734,7 +816,7 @@ namespace RentalBikes
 
             Console.WriteLine($"Зміна запису №{id}. Порожній Enter лишає поле без змін.");
 
-            string client = ReadTextOrKeep("Клієнт", clients[index], 2, 20);
+            string client = ReadNameOrKeep("Клієнт", clients[index], 2, 30);
             int modelCode = ReadCategoryCode("Модель", catIds, catNames, catActive, catCount, modelCodes[index]);
             DateTime issued = ReadDateTimeOrKeep("Дата й час видачі (дд.мм.рррр гг:хх)", issuedAt[index]);
             int rentHours = ReadIntOrKeep("Кількість годин", hours[index], 1, 72);
@@ -909,7 +991,7 @@ namespace RentalBikes
                 return;
             }
 
-            string name = ReadText("Назва моделі (2–16 символів): ", 2, 16);
+            string name = ReadName("Назва моделі (2–30 символів): ", 2, 30, true);
 
             for (int i = 0; i < catCount; i++)
             {
