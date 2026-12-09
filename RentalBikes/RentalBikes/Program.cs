@@ -523,19 +523,20 @@ namespace RentalBikes
             }
         }
 
-        // Виводить шапку таблиці записів
-        static void PrintIssueHeader()
+        // Виводить шапку таблиці записів; withMatch додає стовпець «Збіг у» для пошуку за кількома полями
+        static void PrintIssueHeader(bool withMatch = false)
         {
-            Console.WriteLine($"{"№",4}  {"Клієнт",-20}{"Модель",-18}{"Видано",-17}{"Годин",6}{"Тариф",9}{"Застава",9}{"Повернено",11}");
+            Console.WriteLine($"{"№",4}  {"Клієнт",-20}{"Модель",-18}{"Видано",-17}{"Годин",6}{"Тариф",9}{"Застава",9}{"Повернено",11}{(withMatch ? "  Збіг у" : "")}");
         }
 
-        // Виводить один рядок таблиці: запис із індексом index; замість коду моделі — її назва modelName
+        // Виводить один рядок таблиці: запис із індексом index; замість коду моделі — її назва modelName;
+        // match — де саме знайдено збіг (лише для пошуку за кількома полями)
         static void PrintIssueRow(int index, string modelName, int[] ids, string[] clients, DateTime[] issuedAt,
-            int[] hours, double[] tariffs, double[] deposits, bool[] returned)
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned, string match = "")
         {
             string stamp = issuedAt[index].ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
             string mark = returned[index] ? "так" : "ні";
-            Console.WriteLine($"{ids[index],4}  {clients[index],-20}{modelName,-18}{stamp,-17}{hours[index],6}{tariffs[index],9:F2}{deposits[index],9:F2}{mark,11}");
+            Console.WriteLine($"{ids[index],4}  {clients[index],-20}{modelName,-18}{stamp,-17}{hours[index],6}{tariffs[index],9:F2}{deposits[index],9:F2}{mark,11}{(match.Length > 0 ? "  " + match : "")}");
         }
 
         // Пошук: питає вид пошуку й викликає відповідний метод
@@ -552,7 +553,8 @@ namespace RentalBikes
 
             Console.WriteLine("1 — за частиною імені клієнта");
             Console.WriteLine("2 — за діапазоном застави");
-            int kind = ReadInt("Вид пошуку (1–2): ", 1, 2);
+            Console.WriteLine("3 — за текстом у кількох полях");
+            int kind = ReadInt("Вид пошуку (1–3): ", 1, 3);
             Console.WriteLine();
 
             if (kind == 1)
@@ -560,14 +562,76 @@ namespace RentalBikes
                 SearchByClient(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned,
                     catIds, catNames, catCount, count);
             }
-            else
+            else if (kind == 2)
             {
                 SearchByDeposit(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned,
                     catIds, catNames, catCount, count);
             }
+            else
+            {
+                SearchByText(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned,
+                    catIds, catNames, catCount, count);
+            }
         }
 
-        // Показує всі записи, де ім'я клієнта містить введений фрагмент (регістр враховується)
+        // Повертає true, якщо query міститься в value (fromStart = false) або value починається з query
+        // (fromStart = true). Регістр не враховується; жоден з рядків не перетворюється на новий
+        static bool TextMatches(string value, string query, bool fromStart)
+        {
+            if (fromStart)
+            {
+                return value.StartsWith(query, StringComparison.OrdinalIgnoreCase);
+            }
+
+            return value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Пошук одразу за кількома текстовими полями (клієнт і назва моделі): один запит, у кожного результату
+        // зазначено, де саме збіг. Режим: будь-де в рядку або лише з початку значення
+        static void SearchByText(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int[] catIds, string[] catNames, int catCount,
+            int count)
+        {
+            string query = ReadText("Що шукати (клієнт або модель): ", 1, 30);
+
+            Console.WriteLine("1 — будь-де в рядку");
+            Console.WriteLine("2 — лише з початку значення");
+            bool fromStart = ReadInt("Режим (1–2): ", 1, 2) == 2;
+            Console.WriteLine();
+
+            int found = 0;
+
+            for (int i = 0; i < count; i++)
+            {
+                string modelName = CategoryName(modelCodes[i], catIds, catNames, catCount);
+                bool inClient = TextMatches(clients[i], query, fromStart);
+                bool inModel = TextMatches(modelName, query, fromStart);
+
+                if (inClient || inModel)
+                {
+                    if (found == 0)
+                    {
+                        PrintIssueHeader(true);
+                    }
+
+                    string where = inClient && inModel ? "клієнт, модель" : (inClient ? "клієнт" : "модель");
+                    PrintIssueRow(i, modelName, ids, clients, issuedAt, hours, tariffs, deposits, returned, where);
+                    found++;
+                }
+            }
+
+            if (found == 0)
+            {
+                Console.WriteLine($"За запитом «{query}» нічого не знайдено.");
+            }
+            else
+            {
+                Console.WriteLine($"\nЗнайдено записів: {found}.");
+            }
+        }
+
+        // Показує всі записи, де ім'я клієнта містить введений фрагмент (регістр і зайві пробіли не мають значення)
         static void SearchByClient(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int[] catIds, string[] catNames, int catCount,
@@ -578,7 +642,7 @@ namespace RentalBikes
 
             for (int i = 0; i < count; i++)
             {
-                if (clients[i].Contains(query))
+                if (TextMatches(clients[i], query, false))
                 {
                     if (found == 0)
                     {
