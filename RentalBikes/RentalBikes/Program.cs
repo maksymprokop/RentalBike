@@ -225,6 +225,18 @@ namespace RentalBikes
             }
         }
 
+        // Підганяє значення до ширини width: коротке доповнює пробілами, довге обрізає й ставить «…».
+        // Три крапки одним символом займають одну позицію, тому беремо width - 1 символів
+        static string Fit(string value, int width)
+        {
+            if (value.Length <= width)
+            {
+                return value.PadRight(width);
+            }
+
+            return value.Substring(0, width - 1) + "…"; // Substring безпечний: довжина більша за width
+        }
+
         // Приводить введення до ладу: обрізає пробіли по краях і стискає подвійні пробіли всередині.
         // Рядок у C# незмінний, тому метод повертає НОВИЙ рядок; null (кінець введення) вважаємо порожнім рядком
         static string Normalize(string input)
@@ -536,7 +548,7 @@ namespace RentalBikes
         {
             string stamp = issuedAt[index].ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
             string mark = returned[index] ? "так" : "ні";
-            Console.WriteLine($"{ids[index],4}  {clients[index],-20}{modelName,-18}{stamp,-17}{hours[index],6}{tariffs[index],9:F2}{deposits[index],9:F2}{mark,11}{(match.Length > 0 ? "  " + match : "")}");
+            Console.WriteLine($"{ids[index],4}  {Fit(clients[index], 19)} {Fit(modelName, 17)} {stamp,-17}{hours[index],6}{tariffs[index],9:F2}{deposits[index],9:F2}{mark,11}{(match.Length > 0 ? "  " + match : "")}");
         }
 
         // Пошук: питає вид пошуку й викликає відповідний метод
@@ -1090,7 +1102,7 @@ namespace RentalBikes
             for (int i = 0; i < catCount; i++)
             {
                 string state = catActive[i] ? "активна" : "вимкнена";
-                Console.WriteLine($"{catIds[i],4}  {catNames[i],-18}{state,-10}");
+                Console.WriteLine($"{catIds[i],4}  {Fit(catNames[i], 17)} {state,-10}");
             }
 
             Console.WriteLine($"\nПозицій: {catCount}.");
@@ -1282,7 +1294,7 @@ namespace RentalBikes
             {
                 int rowTotal = 0; // оголошено всередині зовнішнього циклу: свій для кожного рядка
 
-                Console.Write($"{catNames[i],-18}");
+                Console.Write($"{Fit(catNames[i], 17)} ");
                 for (int j = 0; j < cols; j++)
                 {
                     Console.Write($"{grid[i, j],5}");
