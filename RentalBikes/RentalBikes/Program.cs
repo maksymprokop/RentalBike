@@ -73,6 +73,8 @@ namespace RentalBikes
                     break; // користувач обрав «вихід» на екрані входу
                 }
 
+                string role = roles[current]; // роль того, хто увійшов; її отримують методи, що вимагають прав
+
                 bool loggedIn = true;
 
                 while (loggedIn)
@@ -92,7 +94,7 @@ namespace RentalBikes
                             Pause();
                             break;
                         case "2":
-                            AddIssue(ids, modelCodes, clients, issuedAt,
+                            AddIssue(role, ids, modelCodes, clients, issuedAt,
                                 hours, tariffs, deposits, returned,
                                 catIds, catNames, catActive, catCount,
                                 ref count, ref nextId);
@@ -106,14 +108,14 @@ namespace RentalBikes
                             Pause();
                             break;
                         case "4":
-                            ChangeIssue(ids, modelCodes, clients, issuedAt,
+                            ChangeIssue(role, ids, modelCodes, clients, issuedAt,
                                 hours, tariffs, deposits, returned,
                                 catIds, catNames, catActive, catCount,
                                 count);
                             Pause();
                             break;
                         case "5":
-                            DeleteIssue(ids, modelCodes, clients, issuedAt,
+                            DeleteIssue(role, ids, modelCodes, clients, issuedAt,
                                 hours, tariffs, deposits, returned,
                                 ref count);
                             Pause();
@@ -123,18 +125,26 @@ namespace RentalBikes
                             Pause();
                             break;
                         case "7": case "8": case "9":
-                            ShowNotReady();
+                            if (RequireAdmin(role))
+                            {
+                                ShowNotReady();
+                            }
+
                             Pause();
                             break;
                         case "10":
-                            if (catCount == 0)
+                            if (RequireAdmin(role))
                             {
-                                FillTestCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                                if (catCount == 0)
+                                {
+                                    FillTestCategories(role, catIds, catNames, catActive, ref catCount, ref nextCatId);
+                                }
+
+                                FillTestData(role, ids, modelCodes, clients, issuedAt,
+                                    hours, tariffs, deposits, returned,
+                                    ref count, ref nextId);
                             }
 
-                            FillTestData(ids, modelCodes, clients, issuedAt,
-                                hours, tariffs, deposits, returned,
-                                ref count, ref nextId);
                             Pause();
                             break;
                         case "11":
@@ -142,11 +152,15 @@ namespace RentalBikes
                             Pause();
                             break;
                         case "12":
-                            ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                            ManageCategories(role, catIds, catNames, catActive, ref catCount, ref nextCatId);
                             Pause();
                             break;
                         case "13":
                             ExploreText();
+                            Pause();
+                            break;
+                        case "14":
+                            ChangePassword(hashes, current);
                             Pause();
                             break;
                         case "15":
@@ -166,24 +180,48 @@ namespace RentalBikes
             Console.WriteLine("До побачення.");
         }
 
-        // Виводить головне меню й запрошення до вибору; зверху — хто увійшов
+        // Виводить головне меню за роллю: звичайний користувач бачить перегляд, пошук і звіти, адміністратор — усе.
+        // Але сховати пункт — не те саме, що заборонити дію: самі методи теж перевіряють роль (RequireAdmin)
         static void ShowMenu(string fullName, string role)
         {
+            bool admin = IsAdmin(role);
+
             Console.WriteLine("=== Прокат велосипедів ===");
             Console.WriteLine($"Увійшли: {fullName} ({role})");
             Console.WriteLine("1 — показати всі записи");
-            Console.WriteLine("2 — додати запис");
+
+            if (admin)
+            {
+                Console.WriteLine("2 — додати запис");
+            }
+
             Console.WriteLine("3 — знайти за умовою");
-            Console.WriteLine("4 — змінити запис");
-            Console.WriteLine("5 — видалити запис");
+
+            if (admin)
+            {
+                Console.WriteLine("4 — змінити запис");
+                Console.WriteLine("5 — видалити запис");
+            }
+
             Console.WriteLine("6 — зведена таблиця");
-            Console.WriteLine("7 — зберегти у файл");
-            Console.WriteLine("8 — завантажити з файлу");
-            Console.WriteLine("9 — експорт у CSV");
-            Console.WriteLine("10 — заповнити тестовими записами");
+
+            if (admin)
+            {
+                Console.WriteLine("7 — зберегти у файл");
+                Console.WriteLine("8 — завантажити з файлу");
+                Console.WriteLine("9 — експорт у CSV");
+                Console.WriteLine("10 — заповнити тестовими записами");
+            }
+
             Console.WriteLine("11 — підсумки");
-            Console.WriteLine("12 — довідник моделей велосипедів");
+
+            if (admin)
+            {
+                Console.WriteLine("12 — довідник моделей велосипедів");
+            }
+
             Console.WriteLine("13 — дослідження кодів символів");
+            Console.WriteLine("14 — змінити пароль");
             Console.WriteLine("15 — вийти з облікового запису");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
@@ -415,11 +453,16 @@ namespace RentalBikes
 
         // Додає запис: спершу збирає всі поля в локальні змінні й лише потім пише в масиви.
         // Лічильники count і nextId змінюються назовні, тому передаються через ref
-        static void AddIssue(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+        static void AddIssue(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
             ref int count, ref int nextId)
         {
+            if (!RequireAdmin(role))
+            {
+                return;
+            }
+
             if (count == Capacity)
             {
                 Console.WriteLine("Сховище заповнене, видаліть щось зайве.");
@@ -480,10 +523,15 @@ namespace RentalBikes
         }
 
         // Заповнює сховище дванадцятьма готовими записами без запитів; зупиняється, якщо місця немає
-        static void FillTestData(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+        static void FillTestData(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             ref int count, ref int nextId)
         {
+            if (!RequireAdmin(role))
+            {
+                return;
+            }
+
             string[] testClients = { "Коваленко Олена", "Шевченко Андрій", "Бондаренко Ірина", "Мельник Дмитро", "Ткачук Марія", "Петренко Сергій",
                 "Гончар Ігор", "Савченко Оксана", "Лисенко Павло", "Мороз Наталя", "Кравець Юрій", "Олійник Катерина" };
             int[] testModels = { 1, 2, 1, 4, 3, 2, 5, 3, 1, 2, 4, 1 };
@@ -921,11 +969,16 @@ namespace RentalBikes
 
         // Змінює запис за номером: показує поточні значення в підказках, порожній Enter лишає поле як було.
         // Номер запису не редагується. Нові значення спершу збираються в змінні й лише потім пишуться в масиви
-        static void ChangeIssue(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+        static void ChangeIssue(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
             int count)
         {
+            if (!RequireAdmin(role))
+            {
+                return;
+            }
+
             if (count == 0)
             {
                 Console.WriteLine("Сховище порожнє.");
@@ -963,10 +1016,15 @@ namespace RentalBikes
         }
 
         // Видаляє запис за номером: перевіряє, питає підтвердження, зсуває всі масиви вліво й зменшує count
-        static void DeleteIssue(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+        static void DeleteIssue(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             ref int count)
         {
+            if (!RequireAdmin(role))
+            {
+                return;
+            }
+
             if (count == 0)
             {
                 Console.WriteLine("Сховище порожнє.");
@@ -1191,9 +1249,14 @@ namespace RentalBikes
         }
 
         // Підменю довідника: перегляд, додавання, вимкнення й вмикання моделей
-        static void ManageCategories(int[] catIds, string[] catNames, bool[] catActive,
+        static void ManageCategories(string role, int[] catIds, string[] catNames, bool[] catActive,
             ref int catCount, ref int nextCatId)
         {
+            if (!RequireAdmin(role))
+            {
+                return;
+            }
+
             Console.WriteLine("1 — показати довідник");
             Console.WriteLine("2 — додати модель");
             Console.WriteLine("3 — вимкнути модель");
@@ -1211,9 +1274,14 @@ namespace RentalBikes
         }
 
         // Заповнює порожній довідник п'ятьма готовими моделями без запитів
-        static void FillTestCategories(int[] catIds, string[] catNames, bool[] catActive,
+        static void FillTestCategories(string role, int[] catIds, string[] catNames, bool[] catActive,
             ref int catCount, ref int nextCatId)
         {
+            if (!RequireAdmin(role))
+            {
+                return;
+            }
+
             string[] testNames = { "Міський", "Гірський", "Шосейний", "Електровелосипед", "Дитячий" };
 
             for (int i = 0; i < testNames.Length && catCount < CatCapacity; i++)
@@ -1665,6 +1733,61 @@ namespace RentalBikes
                     Pause();
                 }
             }
+        }
+
+        // Чи має роль права адміністратора
+        static bool IsAdmin(string role)
+        {
+            return role == AdminRole;
+        }
+
+        // Перевірка прав усередині методу: якщо роль не адміністратор, повідомляє про відмову й повертає false
+        static bool RequireAdmin(string role)
+        {
+            if (IsAdmin(role))
+            {
+                return true;
+            }
+
+            Console.WriteLine("Доступ заборонено: ця дія доступна лише адміністратору.");
+            return false;
+        }
+
+        // Зміна пароля того, хто увійшов: поточний пароль перевіряється за відбитком, новий вводиться двічі
+        static void ChangePassword(int[] hashes, int currentUser)
+        {
+            string oldPassword = ReadPassword("Поточний пароль: ");
+
+            if (PasswordHash(oldPassword) != hashes[currentUser])
+            {
+                Console.WriteLine("Поточний пароль неправильний. Пароль не змінено.");
+                return;
+            }
+
+            string newPassword = ReadPassword("Новий пароль (не менше 4 символів): ");
+
+            if (newPassword.Length < 4)
+            {
+                Console.WriteLine("Пароль закороткий. Пароль не змінено.");
+                return;
+            }
+
+            string repeat = ReadPassword("Повторіть новий пароль: ");
+
+            if (repeat != newPassword)
+            {
+                Console.WriteLine("Паролі не збігаються. Пароль не змінено.");
+                return;
+            }
+
+            if (PasswordHash(newPassword) == hashes[currentUser])
+            {
+                Console.WriteLine("Новий пароль збігається зі старим. Пароль не змінено.");
+                return;
+            }
+
+            hashes[currentUser] = PasswordHash(newPassword);
+            Console.WriteLine("Пароль змінено.");
         }
     }
 }
