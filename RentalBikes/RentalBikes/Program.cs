@@ -12,6 +12,13 @@ namespace RentalBikes
         // Місткість довідника моделей велосипедів: двадцяти позицій вистачить із запасом
         const int CatCapacity = 20;
 
+        // Місткість сховища користувачів
+        const int UserCapacity = 20;
+
+        // Дві ролі застосунку; роль при реєстрації завжди звичайна, адміністратора створює лише програма
+        const string UserRole = "користувач";
+        const string AdminRole = "адміністратор";
+
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
@@ -36,97 +43,134 @@ namespace RentalBikes
             int catCount = 0;
             int nextCatId = 1;
 
+            // Масиви сутності «Користувач»: код, логін, відбиток пароля (самого пароля ніде немає), прізвище та ім'я, роль, чи активний
+            int[] userIds = new int[UserCapacity];
+            string[] logins = new string[UserCapacity];
+            int[] hashes = new int[UserCapacity];
+            string[] fullNames = new string[UserCapacity];
+            string[] roles = new string[UserCapacity];
+            bool[] userActive = new bool[UserCapacity];
+
+            int userCount = 0;
+            int nextUserId = 1;
+
             // count — скільки комірок зайнято, nextId — який номер отримає наступний запис
             int count = 0;
             int nextId = 1;
-            bool running = true;
 
-            while (running)
+            // Якщо сховище користувачів порожнє, програма сама створює першого адміністратора
+            EnsureFirstAdmin(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+
+            bool appRunning = true;
+
+            while (appRunning)
             {
-                ShowMenu();
-                string choice = Console.ReadLine();
-                Console.WriteLine();
+                // До входу жодна дія меню не доступна: спершу вхід або реєстрація
+                int current = AuthMenu(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
 
-                switch (choice)
+                if (current == -1)
                 {
-                    case "1":
-                        ShowIssues(ids, modelCodes, clients, issuedAt,
-                            hours, tariffs, deposits, returned,
-                            catIds, catNames, catCount,
-                            count);
-                        ShowSummary(modelCodes, hours, tariffs, count, catIds, catNames, catCount);
-                        Pause();
-                        break;
-                    case "2":
-                        AddIssue(ids, modelCodes, clients, issuedAt,
-                            hours, tariffs, deposits, returned,
-                            catIds, catNames, catActive, catCount,
-                            ref count, ref nextId);
-                        Pause();
-                        break;
-                    case "3":
-                        SearchIssues(ids, modelCodes, clients, issuedAt,
-                            hours, tariffs, deposits, returned,
-                            catIds, catNames, catCount,
-                            count);
-                        Pause();
-                        break;
-                    case "4":
-                        ChangeIssue(ids, modelCodes, clients, issuedAt,
-                            hours, tariffs, deposits, returned,
-                            catIds, catNames, catActive, catCount,
-                            count);
-                        Pause();
-                        break;
-                    case "5":
-                        DeleteIssue(ids, modelCodes, clients, issuedAt,
-                            hours, tariffs, deposits, returned,
-                            ref count);
-                        Pause();
-                        break;
-                    case "6":
-                        ShowPivot(modelCodes, issuedAt, hours, count, catIds, catNames, catCount);
-                        Pause();
-                        break;
-                    case "7": case "8": case "9":
-                        ShowNotReady();
-                        Pause();
-                        break;
-                    case "10":
-                        if (catCount == 0)
-                        {
-                            FillTestCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
-                        }
+                    break; // користувач обрав «вихід» на екрані входу
+                }
 
-                        FillTestData(ids, modelCodes, clients, issuedAt,
-                            hours, tariffs, deposits, returned,
-                            ref count, ref nextId);
-                        Pause();
-                        break;
-                    case "11":
-                        ShowTotals(ids, modelCodes, hours, tariffs, count, catIds, catNames, catCount);
-                        Pause();
-                        break;
-                    case "12":
-                        ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
-                        Pause();
-                        break;
-                    case "13":
-                        ExploreText();
-                        Pause();
-                        break;
-                    case "0": running = false; break;
-                    default: ShowUnknownChoice(); Pause(); break;
+                bool loggedIn = true;
+
+                while (loggedIn)
+                {
+                    ShowMenu(fullNames[current], roles[current]);
+                    string choice = Console.ReadLine();
+                    Console.WriteLine();
+
+                    switch (choice)
+                    {
+                        case "1":
+                            ShowIssues(ids, modelCodes, clients, issuedAt,
+                                hours, tariffs, deposits, returned,
+                                catIds, catNames, catCount,
+                                count);
+                            ShowSummary(modelCodes, hours, tariffs, count, catIds, catNames, catCount);
+                            Pause();
+                            break;
+                        case "2":
+                            AddIssue(ids, modelCodes, clients, issuedAt,
+                                hours, tariffs, deposits, returned,
+                                catIds, catNames, catActive, catCount,
+                                ref count, ref nextId);
+                            Pause();
+                            break;
+                        case "3":
+                            SearchIssues(ids, modelCodes, clients, issuedAt,
+                                hours, tariffs, deposits, returned,
+                                catIds, catNames, catCount,
+                                count);
+                            Pause();
+                            break;
+                        case "4":
+                            ChangeIssue(ids, modelCodes, clients, issuedAt,
+                                hours, tariffs, deposits, returned,
+                                catIds, catNames, catActive, catCount,
+                                count);
+                            Pause();
+                            break;
+                        case "5":
+                            DeleteIssue(ids, modelCodes, clients, issuedAt,
+                                hours, tariffs, deposits, returned,
+                                ref count);
+                            Pause();
+                            break;
+                        case "6":
+                            ShowPivot(modelCodes, issuedAt, hours, count, catIds, catNames, catCount);
+                            Pause();
+                            break;
+                        case "7": case "8": case "9":
+                            ShowNotReady();
+                            Pause();
+                            break;
+                        case "10":
+                            if (catCount == 0)
+                            {
+                                FillTestCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                            }
+
+                            FillTestData(ids, modelCodes, clients, issuedAt,
+                                hours, tariffs, deposits, returned,
+                                ref count, ref nextId);
+                            Pause();
+                            break;
+                        case "11":
+                            ShowTotals(ids, modelCodes, hours, tariffs, count, catIds, catNames, catCount);
+                            Pause();
+                            break;
+                        case "12":
+                            ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+                            Pause();
+                            break;
+                        case "13":
+                            ExploreText();
+                            Pause();
+                            break;
+                        case "15":
+                            Console.WriteLine("Ви вийшли з облікового запису.");
+                            loggedIn = false; // повертаємося на екран входу
+                            Pause();
+                            break;
+                        case "0":
+                            loggedIn = false;
+                            appRunning = false;
+                            break;
+                        default: ShowUnknownChoice(); Pause(); break;
+                    }
                 }
             }
 
             Console.WriteLine("До побачення.");
         }
 
-        // Виводить головне меню й запрошення до вибору
-        static void ShowMenu()
+        // Виводить головне меню й запрошення до вибору; зверху — хто увійшов
+        static void ShowMenu(string fullName, string role)
         {
             Console.WriteLine("=== Прокат велосипедів ===");
+            Console.WriteLine($"Увійшли: {fullName} ({role})");
             Console.WriteLine("1 — показати всі записи");
             Console.WriteLine("2 — додати запис");
             Console.WriteLine("3 — знайти за умовою");
@@ -140,6 +184,7 @@ namespace RentalBikes
             Console.WriteLine("11 — підсумки");
             Console.WriteLine("12 — довідник моделей велосипедів");
             Console.WriteLine("13 — дослідження кодів символів");
+            Console.WriteLine("15 — вийти з облікового запису");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -1419,6 +1464,207 @@ namespace RentalBikes
 
             Console.WriteLine($"\nСимволів: {symbols}; значень char (Length): {text.Length}; байтів у UTF-8: {totalBytes}.");
             Console.WriteLine($"Перевірка через GetByteCount усього рядка: {Encoding.UTF8.GetByteCount(text)} байтів.");
+        }
+
+        // Відбиток пароля: число, порахована з кодів символів. Самого пароля ніде не зберігаємо.
+        // Множення на 31 робить відбиток чутливим до порядку символів: «абв» і «вба» дають різні числа.
+        // Це навчальний варіант, а не справжній захист
+        static int PasswordHash(string password)
+        {
+            int hash = 7;
+
+            for (int i = 0; i < password.Length; i++)
+            {
+                // при переповненні int число просто «обертається», тому unchecked
+                hash = unchecked(hash * 31 + (int)password[i]);
+            }
+
+            return hash;
+        }
+
+        // Вводить пароль, не показуючи символів: замість кожного друкує «*». Backspace стирає останній символ
+        static string ReadPassword(string prompt)
+        {
+            Console.Write(prompt);
+            string password = "";
+
+            while (true)
+            {
+                ConsoleKeyInfo key = Console.ReadKey(true); // true — не показувати натиснуту клавішу
+
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    Console.WriteLine();
+                    return password;
+                }
+
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (password.Length > 0)
+                    {
+                        password = password.Substring(0, password.Length - 1);
+                        Console.Write("\b \b"); // крок назад, пробіл поверх зірочки, ще крок назад
+                    }
+
+                    continue;
+                }
+
+                if (char.IsControl(key.KeyChar))
+                {
+                    continue; // службові клавіші (Esc, Tab, стрілки) пароль не змінюють
+                }
+
+                password += key.KeyChar;
+                Console.Write("*");
+            }
+        }
+
+        // Якщо сховище користувачів порожнє, створює першого адміністратора (логін admin, пароль admin)
+        static void EnsureFirstAdmin(int[] userIds, string[] logins, int[] hashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            if (userCount > 0)
+            {
+                return;
+            }
+
+            userIds[userCount] = nextUserId;
+            logins[userCount] = "admin";
+            hashes[userCount] = PasswordHash("admin");
+            fullNames[userCount] = "Адміністратор";
+            roles[userCount] = AdminRole;
+            userActive[userCount] = true;
+
+            userCount++;
+            nextUserId++;
+
+            Console.WriteLine("Сховище користувачів було порожнім. Створено адміністратора: логін admin, пароль admin.");
+            Console.WriteLine("Змініть пароль після входу.");
+            Console.WriteLine();
+        }
+
+        // Реєстрація: унікальний логін (регістр не враховується), пароль не коротший за 4 символи, роль завжди «користувач».
+        // Повертає true, якщо користувача створено
+        static bool Register(int[] userIds, string[] logins, int[] hashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            if (userCount == UserCapacity)
+            {
+                Console.WriteLine("Більше користувачів додати не можна.");
+                return false;
+            }
+
+            string login = ReadText("Логін (3–20 символів, без пробілів): ", 3, 20);
+
+            if (login.Contains(' '))
+            {
+                Console.WriteLine("Логін не може містити пробілів.");
+                return false;
+            }
+
+            for (int i = 0; i < userCount; i++)
+            {
+                if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine("Такий логін уже зайнятий.");
+                    return false;
+                }
+            }
+
+            string password = ReadPassword("Пароль (не менше 4 символів): ");
+
+            if (password.Length < 4)
+            {
+                Console.WriteLine("Пароль закороткий.");
+                return false;
+            }
+
+            if (ReadPassword("Повторіть пароль: ") != password)
+            {
+                Console.WriteLine("Паролі не збігаються.");
+                return false;
+            }
+
+            string fullName = ReadName("Прізвище та ім'я (2–40 символів): ", 2, 40, false);
+
+            userIds[userCount] = nextUserId;
+            logins[userCount] = login;
+            hashes[userCount] = PasswordHash(password);
+            fullNames[userCount] = fullName;
+            roles[userCount] = UserRole; // роль не питаємо: інакше перший охочий зробив би себе адміністратором
+            userActive[userCount] = true;
+
+            userCount++;
+            nextUserId++;
+
+            Console.WriteLine($"Користувача {login} створено. Тепер можна увійти.");
+            return true;
+        }
+
+        // Вхід: порівнює логін (без урахування регістру) і відбиток пароля. Повертає індекс користувача або -1.
+        // Повідомлення одне на обидва випадки, щоб стороння людина не з'ясовувала, які логіни існують
+        static int Login(string[] logins, int[] hashes, bool[] userActive, int userCount)
+        {
+            string login = ReadText("Логін: ", 1, 20);
+            string password = ReadPassword("Пароль: ");
+            int hash = PasswordHash(password);
+
+            for (int i = 0; i < userCount; i++)
+            {
+                if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase)
+                    && hashes[i] == hash
+                    && userActive[i])
+                {
+                    return i;
+                }
+            }
+
+            Console.WriteLine("Неправильний логін або пароль.");
+            return -1;
+        }
+
+        // Екран входу: працює, доки не буде успішного входу (повертає індекс користувача) або вибрано «вихід» (-1)
+        static int AuthMenu(int[] userIds, string[] logins, int[] hashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            while (true)
+            {
+                Console.WriteLine("=== Вхід у застосунок ===");
+                Console.WriteLine("1 — увійти");
+                Console.WriteLine("2 — зареєструватися");
+                Console.WriteLine("0 — вихід");
+                Console.Write("Ваш вибір: ");
+                string choice = Console.ReadLine();
+                Console.WriteLine();
+
+                if (choice == "1")
+                {
+                    int index = Login(logins, hashes, userActive, userCount);
+
+                    if (index >= 0)
+                    {
+                        Console.WriteLine($"Вітаємо, {fullNames[index]}!");
+                        Console.WriteLine();
+                        return index;
+                    }
+
+                    Pause();
+                }
+                else if (choice == "2")
+                {
+                    Register(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+                    Pause();
+                }
+                else if (choice == "0")
+                {
+                    return -1;
+                }
+                else
+                {
+                    ShowUnknownChoice();
+                    Pause();
+                }
+            }
         }
     }
 }
