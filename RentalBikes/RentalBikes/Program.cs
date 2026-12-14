@@ -15,6 +15,7 @@ namespace RentalBikes
         static void Main(string[] args)
         {
             Console.OutputEncoding = Encoding.UTF8;
+            Console.InputEncoding = Encoding.UTF8; // щоб кирилиця й емодзі правильно читалися з клавіатури
 
             // Масиви сутності «Видача»: по одному на кожне поле, довжина однакова
             int[] ids = new int[Capacity];
@@ -110,6 +111,10 @@ namespace RentalBikes
                         ManageCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
                         Pause();
                         break;
+                    case "13":
+                        ExploreText();
+                        Pause();
+                        break;
                     case "0": running = false; break;
                     default: ShowUnknownChoice(); Pause(); break;
                 }
@@ -134,6 +139,7 @@ namespace RentalBikes
             Console.WriteLine("10 — заповнити тестовими записами");
             Console.WriteLine("11 — підсумки");
             Console.WriteLine("12 — довідник моделей велосипедів");
+            Console.WriteLine("13 — дослідження кодів символів");
             Console.WriteLine("0 — вихід");
             Console.Write("Ваш вибір: ");
         }
@@ -1359,6 +1365,60 @@ namespace RentalBikes
             {
                 Console.WriteLine($"Не враховано записів із невідомою моделлю: {skipped}.");
             }
+        }
+
+        // Дослідження: читає рядок і виводить таблицю символів із кодами та розміром у UTF-8
+        static void ExploreText()
+        {
+            string text = ReadText("Рядок для дослідження (1–30 символів): ", 1, 30);
+            Console.WriteLine();
+            ShowCharTable(text);
+        }
+
+        // Виводить для кожного символу рядка його код Unicode й кількість байтів у UTF-8, а під таблицею — підсумок.
+        // Емодзі в C# — це два char (сурогатна пара), але один символ, тому пару беремо разом
+        static void ShowCharTable(string text)
+        {
+            if (text.Length == 0)
+            {
+                Console.WriteLine("Рядок порожній.");
+                return;
+            }
+
+            Console.WriteLine($"{"Символ",-8}{"Код",9}{"U+",10}{"Байтів",8}");
+
+            int symbols = 0;    // скільки символів (кодових позицій) у рядку
+            int totalBytes = 0; // скільки байтів вони займають у UTF-8
+            int i = 0;
+
+            while (i < text.Length)
+            {
+                int length = 1; // скільки значень char займає поточний символ
+                int code;
+
+                if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    length = 2;
+                    code = char.ConvertToUtf32(text[i], text[i + 1]);
+                }
+                else
+                {
+                    code = (int)text[i]; // char — це число: його номер у таблиці Unicode
+                }
+
+                string symbol = text.Substring(i, length);
+                int bytes = Encoding.UTF8.GetByteCount(symbol);
+                string shown = symbol == " " ? "пробіл" : symbol;
+
+                Console.WriteLine($"{shown,-8}{code,9}{"U+" + code.ToString("X4"),10}{bytes,8}");
+
+                symbols++;
+                totalBytes += bytes;
+                i += length;
+            }
+
+            Console.WriteLine($"\nСимволів: {symbols}; значень char (Length): {text.Length}; байтів у UTF-8: {totalBytes}.");
+            Console.WriteLine($"Перевірка через GetByteCount усього рядка: {Encoding.UTF8.GetByteCount(text)} байтів.");
         }
     }
 }
