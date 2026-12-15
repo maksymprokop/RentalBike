@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 namespace RentalBikes
@@ -23,6 +24,8 @@ namespace RentalBikes
         {
             Console.OutputEncoding = Encoding.UTF8;
             Console.InputEncoding = Encoding.UTF8; // щоб кирилиця й емодзі правильно читалися з клавіатури
+
+            ShowDataPaths();
 
             // Масиви сутності «Видача»: по одному на кожне поле, довжина однакова
             int[] ids = new int[Capacity];
@@ -124,7 +127,17 @@ namespace RentalBikes
                             ShowPivot(modelCodes, issuedAt, hours, count, catIds, catNames, catCount);
                             Pause();
                             break;
-                        case "7": case "8": case "9":
+                        case "7":
+                            if (RequireAdmin(role))
+                            {
+                                SaveRecords(ids, modelCodes, clients, issuedAt,
+                                    hours, tariffs, deposits, returned,
+                                    count);
+                            }
+
+                            Pause();
+                            break;
+                        case "8": case "9":
                             if (RequireAdmin(role))
                             {
                                 ShowNotReady();
@@ -1788,6 +1801,72 @@ namespace RentalBikes
 
             hashes[currentUser] = PasswordHash(newPassword);
             Console.WriteLine("Пароль змінено.");
+        }
+
+        // Повний шлях до файлу даних: файли лежать у робочій папці програми (bin\Debug\...), а не поруч із кодом.
+        // Path.Combine сам ставить правильний роздільник
+        static string PathTo(string name)
+        {
+            return Path.Combine(AppContext.BaseDirectory, name);
+        }
+
+        // Виводить при запуску повні шляхи до файлів даних, щоб було видно, куди підуть дані
+        static void ShowDataPaths()
+        {
+            Console.WriteLine("Файли даних:");
+            Console.WriteLine("  " + PathTo("records.txt"));
+            Console.WriteLine();
+        }
+
+        // Перетворює запис із індексом i на один рядок файлу. Поля розділені «;» (у даних його немає, бо введення це забороняє).
+        // Дата записується з явним форматом, дробові числа — з крапкою незалежно від мови системи
+        static string RecordToLine(int i, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned)
+        {
+            return ids[i] + ";" + modelCodes[i] + ";" + clients[i] + ";"
+                + issuedAt[i].ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture) + ";"
+                + hours[i] + ";"
+                + tariffs[i].ToString(CultureInfo.InvariantCulture) + ";"
+                + deposits[i].ToString(CultureInfo.InvariantCulture) + ";"
+                + (returned[i] ? "1" : "0");
+        }
+
+        // Записує масив рядків у файл, замінюючи його вміст. Помилку диска (файл відкритий деінде, папка лише
+        // для читання) повідомляє користувачеві, а не валить програму. what — що збережено, для повідомлення
+        static bool WriteLinesSafe(string fileName, string[] lines, string what)
+        {
+            try
+            {
+                File.WriteAllLines(PathTo(fileName), lines, Encoding.UTF8);
+                Console.WriteLine($"Збережено {what}: {lines.Length}.");
+                return true;
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося зберегти {fileName}: {e.Message}");
+                return false;
+            }
+            catch (UnauthorizedAccessException e)
+            {
+                Console.WriteLine($"Не вдалося зберегти {fileName}: {e.Message}");
+                return false;
+            }
+        }
+
+        // Зберігає всі записи у records.txt: один рядок на запис. Масив рядків має розмір count, а не Capacity,
+        // інакше у файл потрапила б сотня порожніх рядків
+        static bool SaveRecords(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int count)
+        {
+            string[] lines = new string[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                lines[i] = RecordToLine(i, ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned);
+            }
+
+            return WriteLinesSafe("records.txt", lines, "записів");
         }
     }
 }
