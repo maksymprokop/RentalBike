@@ -61,6 +61,11 @@ namespace RentalBikes
             int count = 0;
             int nextId = 1;
 
+            // Автоматичне завантаження при запуску: якщо файлу ще немає, програма про це скаже й почне з порожнього сховища
+            LoadRecords(ids, modelCodes, clients, issuedAt,
+                hours, tariffs, deposits, returned,
+                ref count, ref nextId);
+
             // Якщо сховище користувачів порожнє, програма сама створює першого адміністратора
             EnsureFirstAdmin(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
 
@@ -137,7 +142,17 @@ namespace RentalBikes
 
                             Pause();
                             break;
-                        case "8": case "9":
+                        case "8":
+                            if (RequireAdmin(role))
+                            {
+                                LoadRecords(ids, modelCodes, clients, issuedAt,
+                                    hours, tariffs, deposits, returned,
+                                    ref count, ref nextId);
+                            }
+
+                            Pause();
+                            break;
+                        case "9":
                             if (RequireAdmin(role))
                             {
                                 ShowNotReady();
@@ -1867,6 +1882,129 @@ namespace RentalBikes
             }
 
             return WriteLinesSafe("records.txt", lines, "записів");
+        }
+
+        // Читає всі рядки файлу. Повертає false, якщо файлу немає (перший запуск — це нормально, а не помилка)
+        // або його не вдалося прочитати. currentCount — скільки елементів уже в пам'яті, для тексту повідомлення
+        static bool ReadLinesSafe(string fileName, int currentCount, out string[] lines)
+        {
+            lines = new string[0];
+            string path = PathTo(fileName);
+
+            if (!File.Exists(path))
+            {
+                Console.WriteLine(currentCount == 0
+                    ? $"Файл {fileName} не знайдено, починаємо з порожнього сховища."
+                    : $"Файл {fileName} не знайдено, дані в пам'яті не змінено.");
+                return false;
+            }
+
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+                return true;
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося прочитати {fileName}: {e.Message}");
+                return false;
+            }
+            catch (UnauthorizedAccessException e)
+            {
+                Console.WriteLine($"Не вдалося прочитати {fileName}: {e.Message}");
+                return false;
+            }
+        }
+
+        // Завантажує записи з records.txt. Лічильник обнуляється перед читанням (інакше записи подвоїлися б),
+        // порожні рядки пропускаються, рядок із хибною кількістю полів або недопустимим значенням — теж
+        // (рахуємо їх і повідомляємо), а при переповненні сховища читання зупиняється
+        static void LoadRecords(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            ref int count, ref int nextId)
+        {
+            string[] lines;
+
+            if (!ReadLinesSafe("records.txt", count, out lines))
+            {
+                return;
+            }
+
+            count = 0;
+            int maxId = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue; // останній рядок файлу майже завжди порожній — це не запис
+                }
+
+                if (count == Capacity)
+                {
+                    Console.WriteLine("Файл містить більше записів, ніж вміщує сховище; зайві пропущено.");
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+
+                if (parts.Length != 8)
+                {
+                    skipped++; // неповний рядок: без цієї перевірки було б звернення до parts[7]
+                    continue;
+                }
+
+                int id;
+                int modelCode;
+                int rentHours;
+                double tariff;
+                double deposit;
+                DateTime issued;
+                string client = Normalize(parts[2]);
+
+                // TryParse замість Parse: один зіпсований рядок не повинен зупиняти завантаження решти.
+                // Діапазони записано як !(x >= a && x <= b), щоб відсіяти й NaN
+                if (!int.TryParse(parts[0], out id) || id < 1
+                    || !int.TryParse(parts[1], out modelCode)
+                    || client.Length > 30 || !LooksLikeName(client, false)
+                    || !DateTime.TryParseExact(parts[3], "dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out issued)
+                    || !int.TryParse(parts[4], out rentHours) || rentHours < 1 || rentHours > 72
+                    || !double.TryParse(parts[5], NumberStyles.Float, CultureInfo.InvariantCulture, out tariff)
+                    || !(tariff >= 1 && tariff <= 1000)
+                    || !double.TryParse(parts[6], NumberStyles.Float, CultureInfo.InvariantCulture, out deposit)
+                    || !(deposit >= 0 && deposit <= 10000)
+                    || (parts[7] != "0" && parts[7] != "1"))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                ids[count] = id;
+                modelCodes[count] = modelCode;
+                clients[count] = client;
+                issuedAt[count] = issued;
+                hours[count] = rentHours;
+                tariffs[count] = tariff;
+                deposits[count] = deposit;
+                returned[count] = parts[7] == "1";
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+
+                count++;
+            }
+
+            nextId = maxId + 1; // нові записи не повинні повторювати номери, що вже є у файлі
+
+            Console.WriteLine($"Завантажено записів: {count}.");
+            if (skipped > 0)
+            {
+                Console.WriteLine($"Пропущено битих рядків: {skipped}.");
+            }
         }
     }
 }
