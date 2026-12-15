@@ -61,10 +61,14 @@ namespace RentalBikes
             int count = 0;
             int nextId = 1;
 
+            // Ознака «є незбережені зміни»: її ставлять усі методи, що правлять дані, а скидає збереження чи завантаження
+            bool unsaved = false;
+
             // Автоматичне завантаження при запуску: якщо файлу ще немає, програма про це скаже й почне з порожнього сховища
-            LoadRecords(ids, modelCodes, clients, issuedAt,
-                hours, tariffs, deposits, returned,
-                ref count, ref nextId);
+            LoadAll(ids, modelCodes, clients, issuedAt,
+                hours, tariffs, deposits, returned, ref count, ref nextId,
+                catIds, catNames, catActive, ref catCount, ref nextCatId,
+                userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
 
             // Якщо сховище користувачів порожнє, програма сама створює першого адміністратора
             EnsureFirstAdmin(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
@@ -74,10 +78,15 @@ namespace RentalBikes
             while (appRunning)
             {
                 // До входу жодна дія меню не доступна: спершу вхід або реєстрація
-                int current = AuthMenu(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+                int current = AuthMenu(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId, ref unsaved);
 
                 if (current == -1)
                 {
+                    SaveOnExit(ref unsaved,
+                        ids, modelCodes, clients, issuedAt,
+                        hours, tariffs, deposits, returned, count,
+                        catIds, catNames, catActive, catCount,
+                        userIds, logins, hashes, fullNames, roles, userActive, userCount);
                     break; // користувач обрав «вихід» на екрані входу
                 }
 
@@ -105,7 +114,7 @@ namespace RentalBikes
                             AddIssue(role, ids, modelCodes, clients, issuedAt,
                                 hours, tariffs, deposits, returned,
                                 catIds, catNames, catActive, catCount,
-                                ref count, ref nextId);
+                                ref count, ref nextId, ref unsaved);
                             Pause();
                             break;
                         case "3":
@@ -119,13 +128,13 @@ namespace RentalBikes
                             ChangeIssue(role, ids, modelCodes, clients, issuedAt,
                                 hours, tariffs, deposits, returned,
                                 catIds, catNames, catActive, catCount,
-                                count);
+                                count, ref unsaved);
                             Pause();
                             break;
                         case "5":
                             DeleteIssue(role, ids, modelCodes, clients, issuedAt,
                                 hours, tariffs, deposits, returned,
-                                ref count);
+                                ref count, ref unsaved);
                             Pause();
                             break;
                         case "6":
@@ -135,9 +144,13 @@ namespace RentalBikes
                         case "7":
                             if (RequireAdmin(role))
                             {
-                                SaveRecords(ids, modelCodes, clients, issuedAt,
-                                    hours, tariffs, deposits, returned,
-                                    count);
+                                if (SaveAll(ids, modelCodes, clients, issuedAt,
+                                        hours, tariffs, deposits, returned, count,
+                                        catIds, catNames, catActive, catCount,
+                                        userIds, logins, hashes, fullNames, roles, userActive, userCount))
+                                {
+                                    unsaved = false;
+                                }
                             }
 
                             Pause();
@@ -145,9 +158,33 @@ namespace RentalBikes
                         case "8":
                             if (RequireAdmin(role))
                             {
-                                LoadRecords(ids, modelCodes, clients, issuedAt,
-                                    hours, tariffs, deposits, returned,
-                                    ref count, ref nextId);
+                                if (unsaved && !ReadBool("Незбережені зміни буде втрачено. Завантажити з файлів? (так/ні): "))
+                                {
+                                    Console.WriteLine("Скасовано.");
+                                }
+                                else
+                                {
+                                    string myLogin = logins[current]; // масиви користувачів можуть змінитися, тож запам'ятовуємо логін
+
+                                    LoadAll(ids, modelCodes, clients, issuedAt,
+                                    hours, tariffs, deposits, returned, ref count, ref nextId,
+                                    catIds, catNames, catActive, ref catCount, ref nextCatId,
+                                    userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+                                    EnsureFirstAdmin(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+                                    unsaved = false;
+
+                                    current = FindLogin(logins, userCount, myLogin);
+
+                                    if (current == -1)
+                                    {
+                                        Console.WriteLine("Вашого облікового запису немає в завантажених даних. Увійдіть знову.");
+                                        loggedIn = false;
+                                    }
+                                    else
+                                    {
+                                        role = roles[current]; // роль у файлі могла змінитися
+                                    }
+                                }
                             }
 
                             Pause();
@@ -165,12 +202,12 @@ namespace RentalBikes
                             {
                                 if (catCount == 0)
                                 {
-                                    FillTestCategories(role, catIds, catNames, catActive, ref catCount, ref nextCatId);
+                                    FillTestCategories(role, catIds, catNames, catActive, ref catCount, ref nextCatId, ref unsaved);
                                 }
 
                                 FillTestData(role, ids, modelCodes, clients, issuedAt,
                                     hours, tariffs, deposits, returned,
-                                    ref count, ref nextId);
+                                    ref count, ref nextId, ref unsaved);
                             }
 
                             Pause();
@@ -180,7 +217,7 @@ namespace RentalBikes
                             Pause();
                             break;
                         case "12":
-                            ManageCategories(role, catIds, catNames, catActive, ref catCount, ref nextCatId);
+                            ManageCategories(role, catIds, catNames, catActive, ref catCount, ref nextCatId, ref unsaved);
                             Pause();
                             break;
                         case "13":
@@ -188,7 +225,7 @@ namespace RentalBikes
                             Pause();
                             break;
                         case "14":
-                            ChangePassword(hashes, current);
+                            ChangePassword(hashes, current, ref unsaved);
                             Pause();
                             break;
                         case "15":
@@ -197,6 +234,11 @@ namespace RentalBikes
                             Pause();
                             break;
                         case "0":
+                            SaveOnExit(ref unsaved,
+                        ids, modelCodes, clients, issuedAt,
+                        hours, tariffs, deposits, returned, count,
+                        catIds, catNames, catActive, catCount,
+                        userIds, logins, hashes, fullNames, roles, userActive, userCount);
                             loggedIn = false;
                             appRunning = false;
                             break;
@@ -484,7 +526,7 @@ namespace RentalBikes
         static void AddIssue(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
-            ref int count, ref int nextId)
+            ref int count, ref int nextId, ref bool unsaved)
         {
             if (!RequireAdmin(role))
             {
@@ -524,6 +566,7 @@ namespace RentalBikes
             nextId++;
 
             Console.WriteLine($"Додано запис №{ids[count - 1]}.");
+            unsaved = true;
         }
 
         // Виводить усі записи таблицею з вирівняними стовпцями; нічого не питає
@@ -553,7 +596,7 @@ namespace RentalBikes
         // Заповнює сховище дванадцятьма готовими записами без запитів; зупиняється, якщо місця немає
         static void FillTestData(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
-            ref int count, ref int nextId)
+            ref int count, ref int nextId, ref bool unsaved)
         {
             if (!RequireAdmin(role))
             {
@@ -607,6 +650,11 @@ namespace RentalBikes
             }
 
             Console.WriteLine($"Додано тестових записів: {added}.");
+
+            if (added > 0)
+            {
+                unsaved = true;
+            }
         }
 
         // Повертає вартість прокату: кількість годин, помножена на тариф
@@ -1000,7 +1048,7 @@ namespace RentalBikes
         static void ChangeIssue(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int[] catIds, string[] catNames, bool[] catActive, int catCount,
-            int count)
+            int count, ref bool unsaved)
         {
             if (!RequireAdmin(role))
             {
@@ -1041,12 +1089,13 @@ namespace RentalBikes
             returned[index] = isReturned;
 
             Console.WriteLine($"Запис №{id} змінено.");
+            unsaved = true;
         }
 
         // Видаляє запис за номером: перевіряє, питає підтвердження, зсуває всі масиви вліво й зменшує count
         static void DeleteIssue(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
-            ref int count)
+            ref int count, ref bool unsaved)
         {
             if (!RequireAdmin(role))
             {
@@ -1090,6 +1139,7 @@ namespace RentalBikes
 
             count--;
             Console.WriteLine($"Запис №{id} видалено. Залишилося записів: {count}.");
+            unsaved = true;
         }
 
         // За один прохід масиву рахує виторг, кількість видач кожної моделі, індекси найбільшої та найменшої
@@ -1196,7 +1246,7 @@ namespace RentalBikes
 
         // Додає модель у довідник: назва має бути унікальною (регістр не враховується)
         static void AddCategory(int[] catIds, string[] catNames, bool[] catActive,
-            ref int catCount, ref int nextCatId)
+            ref int catCount, ref int nextCatId, ref bool unsaved)
         {
             if (catCount == CatCapacity)
             {
@@ -1223,6 +1273,7 @@ namespace RentalBikes
             nextCatId++;
 
             Console.WriteLine($"Додано модель №{catIds[catCount - 1]} «{name}».");
+            unsaved = true;
         }
 
         // Виводить усю довідникову таблицю разом із позначкою активності; нічого не питає
@@ -1247,7 +1298,7 @@ namespace RentalBikes
 
         // Вимикає (active = false) або вмикає (active = true) модель за кодом. Позиція не видаляється,
         // тож записи, які на неї посилаються, не втрачають назву
-        static void SetCategoryActive(int[] catIds, string[] catNames, bool[] catActive, int catCount, bool active)
+        static void SetCategoryActive(int[] catIds, string[] catNames, bool[] catActive, int catCount, bool active, ref bool unsaved)
         {
             if (catCount == 0)
             {
@@ -1271,6 +1322,7 @@ namespace RentalBikes
             }
 
             catActive[index] = active;
+            unsaved = true;
             Console.WriteLine(active
                 ? $"Модель «{catNames[index]}» увімкнено."
                 : $"Модель «{catNames[index]}» вимкнено: нові видачі її не отримають, старі записи її покажуть.");
@@ -1278,7 +1330,7 @@ namespace RentalBikes
 
         // Підменю довідника: перегляд, додавання, вимкнення й вмикання моделей
         static void ManageCategories(string role, int[] catIds, string[] catNames, bool[] catActive,
-            ref int catCount, ref int nextCatId)
+            ref int catCount, ref int nextCatId, ref bool unsaved)
         {
             if (!RequireAdmin(role))
             {
@@ -1295,15 +1347,15 @@ namespace RentalBikes
             switch (kind)
             {
                 case 1: ShowCategories(catIds, catNames, catActive, catCount); break;
-                case 2: AddCategory(catIds, catNames, catActive, ref catCount, ref nextCatId); break;
-                case 3: SetCategoryActive(catIds, catNames, catActive, catCount, false); break;
-                default: SetCategoryActive(catIds, catNames, catActive, catCount, true); break;
+                case 2: AddCategory(catIds, catNames, catActive, ref catCount, ref nextCatId, ref unsaved); break;
+                case 3: SetCategoryActive(catIds, catNames, catActive, catCount, false, ref unsaved); break;
+                default: SetCategoryActive(catIds, catNames, catActive, catCount, true, ref unsaved); break;
             }
         }
 
         // Заповнює порожній довідник п'ятьма готовими моделями без запитів
         static void FillTestCategories(string role, int[] catIds, string[] catNames, bool[] catActive,
-            ref int catCount, ref int nextCatId)
+            ref int catCount, ref int nextCatId, ref bool unsaved)
         {
             if (!RequireAdmin(role))
             {
@@ -1323,6 +1375,7 @@ namespace RentalBikes
             }
 
             Console.WriteLine($"Довідник моделей заповнено: {catCount} позицій.");
+            unsaved = true;
         }
 
         // Показує перелік активних моделей і питає номер зі списку; вимкнені й неіснуючі коди відхиляє.
@@ -1642,7 +1695,7 @@ namespace RentalBikes
         // Реєстрація: унікальний логін (регістр не враховується), пароль не коротший за 4 символи, роль завжди «користувач».
         // Повертає true, якщо користувача створено
         static bool Register(int[] userIds, string[] logins, int[] hashes, string[] fullNames,
-            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId, ref bool unsaved)
         {
             if (userCount == UserCapacity)
             {
@@ -1655,6 +1708,12 @@ namespace RentalBikes
             if (login.Contains(' '))
             {
                 Console.WriteLine("Логін не може містити пробілів.");
+                return false;
+            }
+
+            if (login.Contains(';'))
+            {
+                Console.WriteLine("Логін не може містити символу «;» — це роздільник полів у файлі.");
                 return false;
             }
 
@@ -1694,6 +1753,7 @@ namespace RentalBikes
             nextUserId++;
 
             Console.WriteLine($"Користувача {login} створено. Тепер можна увійти.");
+            unsaved = true;
             return true;
         }
 
@@ -1721,7 +1781,7 @@ namespace RentalBikes
 
         // Екран входу: працює, доки не буде успішного входу (повертає індекс користувача) або вибрано «вихід» (-1)
         static int AuthMenu(int[] userIds, string[] logins, int[] hashes, string[] fullNames,
-            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId, ref bool unsaved)
         {
             while (true)
             {
@@ -1748,7 +1808,7 @@ namespace RentalBikes
                 }
                 else if (choice == "2")
                 {
-                    Register(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+                    Register(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId, ref unsaved);
                     Pause();
                 }
                 else if (choice == "0")
@@ -1782,7 +1842,7 @@ namespace RentalBikes
         }
 
         // Зміна пароля того, хто увійшов: поточний пароль перевіряється за відбитком, новий вводиться двічі
-        static void ChangePassword(int[] hashes, int currentUser)
+        static void ChangePassword(int[] hashes, int currentUser, ref bool unsaved)
         {
             string oldPassword = ReadPassword("Поточний пароль: ");
 
@@ -1816,6 +1876,7 @@ namespace RentalBikes
 
             hashes[currentUser] = PasswordHash(newPassword);
             Console.WriteLine("Пароль змінено.");
+            unsaved = true;
         }
 
         // Повний шлях до файлу даних: файли лежать у робочій папці програми (bin\Debug\...), а не поруч із кодом.
@@ -1829,6 +1890,8 @@ namespace RentalBikes
         static void ShowDataPaths()
         {
             Console.WriteLine("Файли даних:");
+            Console.WriteLine("  " + PathTo("categories.txt"));
+            Console.WriteLine("  " + PathTo("users.txt"));
             Console.WriteLine("  " + PathTo("records.txt"));
             Console.WriteLine();
         }
@@ -2004,6 +2067,262 @@ namespace RentalBikes
             if (skipped > 0)
             {
                 Console.WriteLine($"Пропущено битих рядків: {skipped}.");
+            }
+        }
+
+        // Зберігає довідник у categories.txt: код;назва;активна (1 або 0)
+        static bool SaveCategories(int[] catIds, string[] catNames, bool[] catActive, int catCount)
+        {
+            string[] lines = new string[catCount];
+
+            for (int i = 0; i < catCount; i++)
+            {
+                lines[i] = catIds[i] + ";" + catNames[i] + ";" + (catActive[i] ? "1" : "0");
+            }
+
+            return WriteLinesSafe("categories.txt", lines, "позицій довідника");
+        }
+
+        // Зберігає користувачів у users.txt: код;логін;відбиток пароля;прізвище та ім'я;роль;активний (1 або 0).
+        // Пароль у файл не потрапляє — лише відбиток
+        static bool SaveUsers(int[] userIds, string[] logins, int[] hashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount)
+        {
+            string[] lines = new string[userCount];
+
+            for (int i = 0; i < userCount; i++)
+            {
+                lines[i] = userIds[i] + ";" + logins[i] + ";" + hashes[i] + ";" + fullNames[i] + ";"
+                    + roles[i] + ";" + (userActive[i] ? "1" : "0");
+            }
+
+            return WriteLinesSafe("users.txt", lines, "користувачів");
+        }
+
+        // Зберігає всі три сутності одним викликом. Повертає true, лише якщо вдалося зберегти все
+        static bool SaveAll(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned, int count,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] userIds, string[] logins, int[] hashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount)
+        {
+            bool ok = true;
+
+            if (!SaveCategories(catIds, catNames, catActive, catCount))
+            {
+                ok = false;
+            }
+            if (!SaveUsers(userIds, logins, hashes, fullNames, roles, userActive, userCount))
+            {
+                ok = false;
+            }
+            if (!SaveRecords(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned, count))
+            {
+                ok = false;
+            }
+
+            if (ok)
+            {
+                Console.WriteLine("Усі дані збережено.");
+            }
+
+            return ok;
+        }
+
+        // Завантажує довідник із categories.txt (код, назва, активна); некоректні рядки пропускає
+        static void LoadCategories(int[] catIds, string[] catNames, bool[] catActive,
+            ref int catCount, ref int nextCatId)
+        {
+            string[] lines;
+
+            if (!ReadLinesSafe("categories.txt", catCount, out lines))
+            {
+                return;
+            }
+
+            catCount = 0;
+            int maxId = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                if (catCount == CatCapacity)
+                {
+                    Console.WriteLine("Файл містить більше позицій, ніж вміщує довідник; зайві пропущено.");
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+
+                if (parts.Length != 3)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                int id;
+                string name = Normalize(parts[1]);
+
+                if (!int.TryParse(parts[0], out id) || id < 1
+                    || name.Length < 2 || name.Length > 30 || !LooksLikeName(name, true)
+                    || (parts[2] != "0" && parts[2] != "1"))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                catIds[catCount] = id;
+                catNames[catCount] = name;
+                catActive[catCount] = parts[2] == "1";
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+
+                catCount++;
+            }
+
+            nextCatId = maxId + 1;
+
+            Console.WriteLine($"Завантажено позицій довідника: {catCount}.");
+            if (skipped > 0)
+            {
+                Console.WriteLine($"Пропущено битих рядків у довіднику: {skipped}.");
+            }
+        }
+
+        // Завантажує користувачів із users.txt; рядки з хибною роллю або порожнім логіном пропускає
+        static void LoadUsers(int[] userIds, string[] logins, int[] hashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            string[] lines;
+
+            if (!ReadLinesSafe("users.txt", userCount, out lines))
+            {
+                return;
+            }
+
+            userCount = 0;
+            int maxId = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue;
+                }
+
+                if (userCount == UserCapacity)
+                {
+                    Console.WriteLine("Файл містить більше користувачів, ніж вміщує сховище; зайві пропущено.");
+                    break;
+                }
+
+                string[] parts = lines[i].Split(';');
+
+                if (parts.Length != 6)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                int id;
+                int hash;
+                string login = parts[1].Trim();
+                string fullName = Normalize(parts[3]);
+
+                if (!int.TryParse(parts[0], out id) || id < 1
+                    || login.Length < 3 || login.Length > 20 || login.Contains(' ')
+                    || !int.TryParse(parts[2], out hash)
+                    || fullName.Length < 2 || fullName.Length > 40 || !LooksLikeName(fullName, false)
+                    || (parts[4] != AdminRole && parts[4] != UserRole)
+                    || (parts[5] != "0" && parts[5] != "1"))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                userIds[userCount] = id;
+                logins[userCount] = login;
+                hashes[userCount] = hash;
+                fullNames[userCount] = fullName;
+                roles[userCount] = parts[4];
+                userActive[userCount] = parts[5] == "1";
+
+                if (id > maxId)
+                {
+                    maxId = id;
+                }
+
+                userCount++;
+            }
+
+            nextUserId = maxId + 1;
+
+            Console.WriteLine($"Завантажено користувачів: {userCount}.");
+            if (skipped > 0)
+            {
+                Console.WriteLine($"Пропущено битих рядків у користувачах: {skipped}.");
+            }
+        }
+
+        // Завантажує всі три сутності. Порядок важливий: спершу довідник, потім записи, бо записи посилаються
+        // на коди довідника (користувачі від них не залежать)
+        static void LoadAll(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned, ref int count, ref int nextId,
+            int[] catIds, string[] catNames, bool[] catActive, ref int catCount, ref int nextCatId,
+            int[] userIds, string[] logins, int[] hashes, string[] fullNames,
+            string[] roles, bool[] userActive, ref int userCount, ref int nextUserId)
+        {
+            LoadCategories(catIds, catNames, catActive, ref catCount, ref nextCatId);
+            LoadUsers(userIds, logins, hashes, fullNames, roles, userActive, ref userCount, ref nextUserId);
+            LoadRecords(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned, ref count, ref nextId);
+        }
+
+        // Шукає користувача за логіном (без урахування регістру); повертає індекс або -1
+        static int FindLogin(string[] logins, int userCount, string login)
+        {
+            for (int i = 0; i < userCount; i++)
+            {
+                if (string.Equals(logins[i], login, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        // Перед виходом: якщо після останнього збереження щось змінювалося, питає, чи зберегти
+        static void SaveOnExit(ref bool unsaved,
+            int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned, int count,
+            int[] catIds, string[] catNames, bool[] catActive, int catCount,
+            int[] userIds, string[] logins, int[] hashes, string[] fullNames,
+            string[] roles, bool[] userActive, int userCount)
+        {
+            if (!unsaved)
+            {
+                return;
+            }
+
+            if (!ReadBool("Є незбережені зміни. Зберегти перед виходом? (так/ні): "))
+            {
+                return;
+            }
+
+            if (SaveAll(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned, count,
+                catIds, catNames, catActive, catCount,
+                userIds, logins, hashes, fullNames, roles, userActive, userCount))
+            {
+                unsaved = false;
             }
         }
     }
