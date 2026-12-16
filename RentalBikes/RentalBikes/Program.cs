@@ -10,6 +10,10 @@ namespace RentalBikes
         // Місткість сховища: стільки записів можна зберегти, це число не змінюється
         const int Capacity = 100;
 
+        // Роздільник полів у CSV: українські Excel і LibreOffice очікують «;» (кома в них — десятковий знак).
+        // Один раз у константі, щоб не розкидати літерал по коду
+        const string Separator = ";";
+
         // Місткість довідника моделей велосипедів: двадцяти позицій вистачить із запасом
         const int CatCapacity = 20;
 
@@ -190,10 +194,10 @@ namespace RentalBikes
                             Pause();
                             break;
                         case "9":
-                            if (RequireAdmin(role))
-                            {
-                                ShowNotReady();
-                            }
+                            CsvMenu(role, ids, modelCodes, clients, issuedAt,
+                                hours, tariffs, deposits, returned,
+                                catIds, catNames, catCount,
+                                ref count, ref nextId, ref unsaved);
 
                             Pause();
                             break;
@@ -1877,6 +1881,123 @@ namespace RentalBikes
             hashes[currentUser] = PasswordHash(newPassword);
             Console.WriteLine("Пароль змінено.");
             unsaved = true;
+        }
+
+        // ---------------------------------------------------------------- CSV
+
+        // Готує значення до запису в CSV. Якщо воно містить роздільник, лапку або кінець рядка, його беруть у лапки,
+        // а лапки всередині подвоюють. Порядок важливий: спершу подвоїти, потім обгорнути — інакше щойно
+        // додані зовнішні лапки теж було б подвоєно
+        static string Escape(string value)
+        {
+            if (value == null)
+            {
+                return "";
+            }
+
+            if (value.Contains(Separator) || value.Contains("\"") || value.Contains("\n") || value.Contains("\r"))
+            {
+                return "\"" + value.Replace("\"", "\"\"") + "\"";
+            }
+
+            return value;
+        }
+
+        // Перший рядок CSV: назви стовпців. Порядок такий самий, як у RecordToCsvLine
+        static string CsvHeader()
+        {
+            return string.Join(Separator, "Номер", "Код моделі", "Модель", "Клієнт", "Дата видачі",
+                "Годин", "Тариф за годину", "Застава", "Повернено");
+        }
+
+        // Один запис як рядок CSV. Дата — з явним форматом (щоб не залежати від мови системи), дробові числа — з крапкою
+        // і двома знаками, текстові поля — через Escape. «Модель» — назва з довідника, зручна для читання в Excel
+        static string RecordToCsvLine(int i, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int[] catIds, string[] catNames, int catCount)
+        {
+            return string.Join(Separator,
+                ids[i].ToString(),
+                modelCodes[i].ToString(),
+                Escape(CategoryName(modelCodes[i], catIds, catNames, catCount)),
+                Escape(clients[i]),
+                issuedAt[i].ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture),
+                hours[i].ToString(),
+                tariffs[i].ToString("F2", CultureInfo.InvariantCulture),
+                deposits[i].ToString("F2", CultureInfo.InvariantCulture),
+                returned[i] ? "так" : "ні");
+        }
+
+        // Експорт у CSV: заголовок і по рядку на запис. Масив рядків має розмір count + 1 (заголовок + записи)
+        static void ExportCsv(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int[] catIds, string[] catNames, int catCount,
+            int count)
+        {
+            string path = PathTo("export.csv");
+            string[] lines = new string[count + 1];
+            lines[0] = CsvHeader();
+
+            for (int i = 0; i < count; i++)
+            {
+                lines[i + 1] = RecordToCsvLine(i, ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned,
+                    catIds, catNames, catCount);
+            }
+
+            try
+            {
+                File.WriteAllLines(path, lines, Encoding.UTF8);
+                Console.WriteLine($"Експортовано записів: {count}.");
+                Console.WriteLine("Файл: " + path);
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося записати файл: {e.Message}");
+                Console.WriteLine("Можливо, файл відкритий в Excel.");
+            }
+            catch (UnauthorizedAccessException e)
+            {
+                Console.WriteLine($"Немає прав на запис: {e.Message}");
+            }
+        }
+
+        // Показує, як Escape обробляє різні значення: звичайне, з роздільником, з лапками, порожнє
+        static void ShowEscapeTest()
+        {
+            string[] samples = { "Коваленко Олена", "Мельник; Дмитро", "Він сказав \"так\"", "" };
+
+            Console.WriteLine("Значення -> результат Escape");
+            for (int i = 0; i < samples.Length; i++)
+            {
+                Console.WriteLine($"[{samples[i]}] -> [{Escape(samples[i])}]");
+            }
+        }
+
+        // Підменю CSV (лише для адміністратора)
+        static void CsvMenu(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int[] catIds, string[] catNames, int catCount,
+            ref int count, ref int nextId, ref bool unsaved)
+        {
+            if (!RequireAdmin(role))
+            {
+                return;
+            }
+
+            Console.WriteLine("1 — експорт у CSV");
+            Console.WriteLine("2 — перевірка Escape");
+            int kind = ReadInt("Дія (1–2): ", 1, 2);
+            Console.WriteLine();
+
+            if (kind == 1)
+            {
+                ExportCsv(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned,
+                    catIds, catNames, catCount, count);
+            }
+            else
+            {
+                ShowEscapeTest();
+            }
         }
 
         // Повний шлях до файлу даних: файли лежать у робочій папці програми (bin\Debug\...), а не поруч із кодом.
