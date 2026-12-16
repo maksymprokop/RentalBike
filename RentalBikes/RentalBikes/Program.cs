@@ -1928,13 +1928,36 @@ namespace RentalBikes
                 returned[i] ? "так" : "ні");
         }
 
-        // Експорт у CSV: заголовок і по рядку на запис. Масив рядків має розмір count + 1 (заголовок + записи)
+        // Питає ім'я файлу. Enter — ім'я за замовчуванням у папці програми; просте ім'я теж шукаємо в папці програми;
+        // повний або відносний шлях беремо як є. Лапки навколо шляху (їх додає «Копіювати як шлях») знімаємо
+        static string ReadCsvPath(string defaultName)
+        {
+            Console.Write($"Файл (Enter — {defaultName} у папці програми): ");
+            string input = Console.ReadLine();
+            input = input == null ? "" : input.Trim().Trim('"');
+
+            if (input.Length == 0)
+            {
+                return PathTo(defaultName);
+            }
+
+            if (Path.GetDirectoryName(input) == "")
+            {
+                return PathTo(input); // немає папки в імені — це файл у папці програми
+            }
+
+            return input;
+        }
+
+        // Експорт у CSV: заголовок і по рядку на запис. Масив рядків має розмір count + 1 (заголовок + записи).
+        // Кожна ситуація має власний catch: більш конкретні типи стоять перед загальнішими
+        // (FileNotFoundException і DirectoryNotFoundException успадковують IOException, тож IOException — останнім)
         static void ExportCsv(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int[] catIds, string[] catNames, int catCount,
             int count)
         {
-            string path = PathTo("export.csv");
+            string path = ReadCsvPath("export.csv");
             string[] lines = new string[count + 1];
             lines[0] = CsvHeader();
 
@@ -1948,16 +1971,20 @@ namespace RentalBikes
             {
                 File.WriteAllLines(path, lines, Encoding.UTF8);
                 Console.WriteLine($"Експортовано записів: {count}.");
-                Console.WriteLine("Файл: " + path);
+                Console.WriteLine("Файл: " + Path.GetFullPath(path));
+            }
+            catch (DirectoryNotFoundException)
+            {
+                Console.WriteLine("Папки не існує: " + Path.GetDirectoryName(path));
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Console.WriteLine("Немає прав на запис у цей файл або це папка: " + path);
             }
             catch (IOException e)
             {
                 Console.WriteLine($"Не вдалося записати файл: {e.Message}");
-                Console.WriteLine("Можливо, файл відкритий в Excel.");
-            }
-            catch (UnauthorizedAccessException e)
-            {
-                Console.WriteLine($"Немає прав на запис: {e.Message}");
+                Console.WriteLine("Можливо, файл відкритий в Excel — закрийте його й повторіть.");
             }
         }
 
@@ -2187,7 +2214,9 @@ namespace RentalBikes
             }
         }
 
-        // Читає CSV-файл у масив рядків. false, якщо файла немає або його не вдалося прочитати
+        // Читає CSV-файл у масив рядків. Кожна причина невдачі — окремий catch із власним зрозумілим повідомленням.
+        // Порядок: FileNotFoundException і DirectoryNotFoundException — підкласи IOException, тому стоять раніше за нього.
+        // Ні порожнього catch, ні загального перехоплення всіх винятків тут немає: невідомі помилки не маскуємо
         static bool ReadCsvLines(string path, out string[] lines)
         {
             lines = new string[0];
@@ -2202,32 +2231,55 @@ namespace RentalBikes
                 Console.WriteLine("Файл не знайдено: " + path);
                 return false;
             }
-            catch (IOException e)
+            catch (DirectoryNotFoundException)
             {
-                Console.WriteLine($"Не вдалося прочитати файл: {e.Message}");
+                Console.WriteLine("Папки не існує: " + Path.GetDirectoryName(path));
                 return false;
             }
-            catch (UnauthorizedAccessException e)
+            catch (UnauthorizedAccessException)
             {
-                Console.WriteLine($"Немає прав на читання: {e.Message}");
+                Console.WriteLine("Немає прав на читання цього файлу або це папка: " + path);
+                return false;
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Файл зайнятий іншою програмою або недоступний: {e.Message}");
+                Console.WriteLine("Закрийте його (наприклад, в Excel) і повторіть.");
                 return false;
             }
         }
 
-        // Імпорт із CSV: пропускає заголовок, перевіряє кожен рядок, коректні дописує до наявних записів,
-        // зіпсовані відкидає й наприкінці друкує звіт. Одна погана клітинка не зупиняє решту файлу
+        // Імпорт із CSV. Спершу користувач обирає режим: дописати до наявних записів чи замінити всі. Файл читається
+        // до будь-яких змін, тож якщо його немає, наявні дані цілі. Заголовок пропускається, кожен рядок
+        // перевіряється, зіпсовані відкидаються, і наприкінці друкується звіт. Одна погана клітинка не зупиняє решту.
+        // Якщо у файлі більше записів, ніж вміщує сховище, завантажується скільки влізе, решту лише рахуємо
         static void ImportCsv(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
             int[] catIds, int catCount,
             ref int count, ref int nextId, ref bool unsaved)
         {
-            string path = PathTo("import.csv");
+            Console.WriteLine("1 — дописати до наявних записів");
+            Console.WriteLine("2 — замінити всі наявні записи");
+            bool replace = ReadInt("Режим (1–2): ", 1, 2) == 2;
+
+            if (replace && count > 0
+                && !ReadBool($"Усі наявні записи ({count}) буде замінено. Продовжити? (так/ні): "))
+            {
+                Console.WriteLine("Скасовано.");
+                return;
+            }
+
+            string path = ReadCsvPath("import.csv");
             string[] lines;
 
             if (!ReadCsvLines(path, out lines))
             {
-                return;
+                return; // файл не прочитано — нічого не змінюємо
             }
+
+            // У режимі заміни нові записи лягають із нуля, у режимі дописування — після наявних.
+            // Лічильник count оновимо лише в кінці, і лише якщо щось прийнято: порожній файл не знищить дані
+            int n = replace ? 0 : count;
 
             int[] badLines = new int[lines.Length]; // відкинутих рядків не більше, ніж рядків у файлі
             string[] badReasons = new string[lines.Length];
@@ -2261,6 +2313,12 @@ namespace RentalBikes
 
                 read++;
 
+                if (n == Capacity)
+                {
+                    overflow++; // місця немає: рядок лише рахуємо, щоб чесно сказати, скільки не вмістилося
+                    continue;
+                }
+
                 int id;
                 int modelCode;
                 string client;
@@ -2273,14 +2331,9 @@ namespace RentalBikes
                 string reason = CheckCsvRow(f, fieldCount, badQuotes, catIds, catCount,
                     out id, out modelCode, out client, out issued, out rentHours, out tariff, out deposit, out isReturned);
 
-                if (reason == null && FindIndexById(ids, count, id) != -1)
+                if (reason == null && FindIndexById(ids, n, id) != -1)
                 {
                     reason = $"номер {id} уже є в сховищі";
-                }
-
-                if (reason == null && count == Capacity)
-                {
-                    reason = "сховище заповнене";
                 }
 
                 if (reason != null)
@@ -2291,26 +2344,40 @@ namespace RentalBikes
                     continue;
                 }
 
-                ids[count] = id;
-                modelCodes[count] = modelCode;
-                clients[count] = client;
-                issuedAt[count] = issued;
-                hours[count] = rentHours;
-                tariffs[count] = tariff;
-                deposits[count] = deposit;
-                returned[count] = isReturned;
-                count++;
+                ids[n] = id;
+                modelCodes[n] = modelCode;
+                clients[n] = client;
+                issuedAt[n] = issued;
+                hours[n] = rentHours;
+                tariffs[n] = tariff;
+                deposits[n] = deposit;
+                returned[n] = isReturned;
+                n++;
                 accepted++;
-
-                if (id >= nextId)
-                {
-                    nextId = id + 1;
-                }
             }
 
             if (accepted > 0)
             {
+                count = n;
+
+                if (replace)
+                {
+                    nextId = 1; // після заміни нумерація починається від найбільшого номера з файлу
+                }
+
+                for (int k = 0; k < count; k++)
+                {
+                    if (ids[k] >= nextId)
+                    {
+                        nextId = ids[k] + 1;
+                    }
+                }
+
                 unsaved = true;
+            }
+            else if (replace)
+            {
+                Console.WriteLine("Жодного коректного рядка — наявні записи не змінено.");
             }
 
             ShowImportReport(read, accepted, badCount, overflow, badLines, badReasons, badCount);
