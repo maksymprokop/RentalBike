@@ -283,7 +283,7 @@ namespace RentalBikes
             {
                 Console.WriteLine("7 — зберегти у файл");
                 Console.WriteLine("8 — завантажити з файлу");
-                Console.WriteLine("9 — експорт у CSV");
+                Console.WriteLine("9 — експорт та імпорт CSV");
                 Console.WriteLine("10 — заповнити тестовими записами");
             }
 
@@ -1973,6 +1973,349 @@ namespace RentalBikes
             }
         }
 
+
+        // Розбирає рядок CSV на поля з урахуванням лапок: роздільник усередині лапок не розділяє поля, а «""» — це
+        // одна лапка. Записує поля в fields (скільки влізе) і повертає їхню справжню кількість, щоб
+        // перевірка «полів стільки, скільки треба» працювала, навіть якщо їх більше за розмір масиву
+        static int SplitCsvLine(string line, string[] fields, out bool badQuotes)
+        {
+            int n = 0;
+            string current = "";
+            bool inQuotes = false;
+
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+
+                if (inQuotes)
+                {
+                    if (c == '"')
+                    {
+                        if (i + 1 < line.Length && line[i + 1] == '"')
+                        {
+                            current += '"'; // подвоєна лапка — це символ лапки
+                            i++;
+                        }
+                        else
+                        {
+                            inQuotes = false; // закривальна лапка
+                        }
+                    }
+                    else
+                    {
+                        current += c;
+                    }
+                }
+                else if (c == '"' && current.Length == 0)
+                {
+                    inQuotes = true; // відкривальна лапка може бути лише на початку поля
+                }
+                else if (c == Separator[0])
+                {
+                    if (n < fields.Length)
+                    {
+                        fields[n] = current;
+                    }
+
+                    n++;
+                    current = "";
+                }
+                else
+                {
+                    current += c;
+                }
+            }
+
+            if (n < fields.Length)
+            {
+                fields[n] = current;
+            }
+
+            badQuotes = inQuotes; // рядок закінчився всередині лапок — лапку не закрито
+            return n + 1;
+        }
+
+        // Допустиме ім'я клієнта: 2–30 символів, щонайменше дві літери, без керівних символів. На відміну від
+        // LooksLikeName, дозволяє знаки пунктуації — завдяки Escape вони безпечні у файлі
+        static bool IsValidClient(string client)
+        {
+            if (client.Length < 2 || client.Length > 30)
+            {
+                return false;
+            }
+
+            int letters = 0;
+
+            for (int i = 0; i < client.Length; i++)
+            {
+                if (char.IsControl(client[i]))
+                {
+                    return false;
+                }
+
+                if (char.IsLetter(client[i]))
+                {
+                    letters++;
+                }
+            }
+
+            return letters >= 2;
+        }
+
+        // Перевіряє один рядок CSV (уже розібраний на поля). Повертає null, якщо рядок коректний, інакше — текст
+        // причини відмови. Значення полів віддає через out. Перевірки йдуть від найгрубішої до найтонкішої
+        static string CheckCsvRow(string[] f, int fieldCount, bool badQuotes,
+            int[] catIds, int catCount,
+            out int id, out int modelCode, out string client, out DateTime issued,
+            out int rentHours, out double tariff, out double deposit, out bool isReturned)
+        {
+            id = 0;
+            modelCode = 0;
+            client = "";
+            issued = DateTime.MinValue;
+            rentHours = 0;
+            tariff = 0;
+            deposit = 0;
+            isReturned = false;
+
+            if (badQuotes)
+            {
+                return "не закрито лапку";
+            }
+
+            if (fieldCount != 9)
+            {
+                return $"полів {fieldCount} замість 9";
+            }
+
+            if (!int.TryParse(f[0].Trim(), out id))
+            {
+                return $"номер «{f[0]}» не є числом";
+            }
+
+            if (id < 1)
+            {
+                return $"номер {id} має бути додатним";
+            }
+
+            if (!int.TryParse(f[1].Trim(), out modelCode))
+            {
+                return $"код моделі «{f[1]}» не є числом";
+            }
+
+            if (CategoryIndex(modelCode, catIds, catCount) == -1)
+            {
+                return $"моделі з кодом {modelCode} немає в довіднику";
+            }
+
+            client = Normalize(f[3]); // f[2] — назва моделі, вона лише для читання людиною
+
+            if (!IsValidClient(client))
+            {
+                return $"клієнт «{client}» недопустимий (2–30 символів, щонайменше дві літери)";
+            }
+
+            string[] formats = { "dd.MM.yyyy HH:mm", "dd.MM.yyyy" };
+
+            if (!DateTime.TryParseExact(f[4].Trim(), formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out issued))
+            {
+                return $"дата «{f[4]}» не існує або записана не як дд.мм.рррр гг:хх";
+            }
+
+            if (!int.TryParse(f[5].Trim(), out rentHours))
+            {
+                return $"кількість годин «{f[5]}» не є числом";
+            }
+
+            if (rentHours < 1 || rentHours > 72)
+            {
+                return $"годин {rentHours} поза межами 1–72";
+            }
+
+            // Excel в українській мові пише дріб із комою, тому кому приймаємо нарівні з крапкою
+            if (!double.TryParse(f[6].Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out tariff))
+            {
+                return $"тариф «{f[6]}» не є числом";
+            }
+
+            if (!(tariff >= 1 && tariff <= 1000))
+            {
+                return "тариф поза межами 1–1000";
+            }
+
+            if (!double.TryParse(f[7].Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out deposit))
+            {
+                return $"застава «{f[7]}» не є числом";
+            }
+
+            if (!(deposit >= 0 && deposit <= 10000))
+            {
+                return "застава поза межами 0–10000";
+            }
+
+            string flag = f[8].Trim().ToLower();
+
+            if (flag == "так" || flag == "1")
+            {
+                isReturned = true;
+            }
+            else if (flag != "ні" && flag != "0")
+            {
+                return $"ознака повернення «{f[8]}» не «так» і не «ні»";
+            }
+
+            return null;
+        }
+
+        // Друкує звіт імпорту: підсумок і список відкинутих рядків із номером і причиною
+        static void ShowImportReport(int read, int accepted, int rejected, int overflow,
+            int[] badLines, string[] badReasons, int badCount)
+        {
+            Console.WriteLine();
+            Console.WriteLine($"Прочитано рядків: {read}");
+            Console.WriteLine($"Прийнято: {accepted}");
+            Console.WriteLine($"Відкинуто: {rejected}");
+
+            if (overflow > 0)
+            {
+                Console.WriteLine($"Не вмістилося через ліміт {Capacity} записів: {overflow} (не перевірялися)");
+            }
+
+            for (int i = 0; i < badCount; i++)
+            {
+                Console.WriteLine($"  рядок {badLines[i]}: {badReasons[i]}");
+            }
+        }
+
+        // Читає CSV-файл у масив рядків. false, якщо файла немає або його не вдалося прочитати
+        static bool ReadCsvLines(string path, out string[] lines)
+        {
+            lines = new string[0];
+
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+                return true;
+            }
+            catch (FileNotFoundException)
+            {
+                Console.WriteLine("Файл не знайдено: " + path);
+                return false;
+            }
+            catch (IOException e)
+            {
+                Console.WriteLine($"Не вдалося прочитати файл: {e.Message}");
+                return false;
+            }
+            catch (UnauthorizedAccessException e)
+            {
+                Console.WriteLine($"Немає прав на читання: {e.Message}");
+                return false;
+            }
+        }
+
+        // Імпорт із CSV: пропускає заголовок, перевіряє кожен рядок, коректні дописує до наявних записів,
+        // зіпсовані відкидає й наприкінці друкує звіт. Одна погана клітинка не зупиняє решту файлу
+        static void ImportCsv(int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
+            int[] hours, double[] tariffs, double[] deposits, bool[] returned,
+            int[] catIds, int catCount,
+            ref int count, ref int nextId, ref bool unsaved)
+        {
+            string path = PathTo("import.csv");
+            string[] lines;
+
+            if (!ReadCsvLines(path, out lines))
+            {
+                return;
+            }
+
+            int[] badLines = new int[lines.Length]; // відкинутих рядків не більше, ніж рядків у файлі
+            string[] badReasons = new string[lines.Length];
+            int badCount = 0;
+            int read = 0;
+            int accepted = 0;
+            int overflow = 0;
+            bool firstRow = true;
+            string[] f = new string[20];
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Trim().Length == 0)
+                {
+                    continue; // порожні рядки (зокрема останній) не рахуємо
+                }
+
+                bool badQuotes;
+                int fieldCount = SplitCsvLine(lines[i], f, out badQuotes);
+
+                if (firstRow)
+                {
+                    firstRow = false;
+                    int probe;
+
+                    if (!int.TryParse(f[0].Trim(), out probe))
+                    {
+                        continue; // перше поле першого рядка не число — це заголовок
+                    }
+                }
+
+                read++;
+
+                int id;
+                int modelCode;
+                string client;
+                DateTime issued;
+                int rentHours;
+                double tariff;
+                double deposit;
+                bool isReturned;
+
+                string reason = CheckCsvRow(f, fieldCount, badQuotes, catIds, catCount,
+                    out id, out modelCode, out client, out issued, out rentHours, out tariff, out deposit, out isReturned);
+
+                if (reason == null && FindIndexById(ids, count, id) != -1)
+                {
+                    reason = $"номер {id} уже є в сховищі";
+                }
+
+                if (reason == null && count == Capacity)
+                {
+                    reason = "сховище заповнене";
+                }
+
+                if (reason != null)
+                {
+                    badLines[badCount] = i + 1; // номер рядка у файлі, як його бачить користувач
+                    badReasons[badCount] = reason;
+                    badCount++;
+                    continue;
+                }
+
+                ids[count] = id;
+                modelCodes[count] = modelCode;
+                clients[count] = client;
+                issuedAt[count] = issued;
+                hours[count] = rentHours;
+                tariffs[count] = tariff;
+                deposits[count] = deposit;
+                returned[count] = isReturned;
+                count++;
+                accepted++;
+
+                if (id >= nextId)
+                {
+                    nextId = id + 1;
+                }
+            }
+
+            if (accepted > 0)
+            {
+                unsaved = true;
+            }
+
+            ShowImportReport(read, accepted, badCount, overflow, badLines, badReasons, badCount);
+        }
+
         // Підменю CSV (лише для адміністратора)
         static void CsvMenu(string role, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned,
@@ -1985,14 +2328,20 @@ namespace RentalBikes
             }
 
             Console.WriteLine("1 — експорт у CSV");
-            Console.WriteLine("2 — перевірка Escape");
-            int kind = ReadInt("Дія (1–2): ", 1, 2);
+            Console.WriteLine("2 — імпорт із CSV");
+            Console.WriteLine("3 — перевірка Escape");
+            int kind = ReadInt("Дія (1–3): ", 1, 3);
             Console.WriteLine();
 
             if (kind == 1)
             {
                 ExportCsv(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned,
                     catIds, catNames, catCount, count);
+            }
+            else if (kind == 2)
+            {
+                ImportCsv(ids, modelCodes, clients, issuedAt, hours, tariffs, deposits, returned,
+                    catIds, catCount, ref count, ref nextId, ref unsaved);
             }
             else
             {
@@ -2017,12 +2366,12 @@ namespace RentalBikes
             Console.WriteLine();
         }
 
-        // Перетворює запис із індексом i на один рядок файлу. Поля розділені «;» (у даних його немає, бо введення це забороняє).
+        // Перетворює запис із індексом i на один рядок файлу. Поля розділені «;»; ім'я клієнта проходить через Escape, бо з CSV могло прийти ім'я з «;» чи лапками.
         // Дата записується з явним форматом, дробові числа — з крапкою незалежно від мови системи
         static string RecordToLine(int i, int[] ids, int[] modelCodes, string[] clients, DateTime[] issuedAt,
             int[] hours, double[] tariffs, double[] deposits, bool[] returned)
         {
-            return ids[i] + ";" + modelCodes[i] + ";" + clients[i] + ";"
+            return ids[i] + ";" + modelCodes[i] + ";" + Escape(clients[i]) + ";"
                 + issuedAt[i].ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture) + ";"
                 + hours[i] + ";"
                 + tariffs[i].ToString(CultureInfo.InvariantCulture) + ";"
@@ -2131,9 +2480,11 @@ namespace RentalBikes
                     break;
                 }
 
-                string[] parts = lines[i].Split(';');
+                string[] parts = new string[20];
+                bool badQuotes;
+                int partCount = SplitCsvLine(lines[i], parts, out badQuotes); // розбір із лапками, як у CSV
 
-                if (parts.Length != 8)
+                if (badQuotes || partCount != 8)
                 {
                     skipped++; // неповний рядок: без цієї перевірки було б звернення до parts[7]
                     continue;
@@ -2151,7 +2502,7 @@ namespace RentalBikes
                 // Діапазони записано як !(x >= a && x <= b), щоб відсіяти й NaN
                 if (!int.TryParse(parts[0], out id) || id < 1
                     || !int.TryParse(parts[1], out modelCode)
-                    || client.Length > 30 || !LooksLikeName(client, false)
+                    || !IsValidClient(client)
                     || !DateTime.TryParseExact(parts[3], "dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture,
                         DateTimeStyles.None, out issued)
                     || !int.TryParse(parts[4], out rentHours) || rentHours < 1 || rentHours > 72
